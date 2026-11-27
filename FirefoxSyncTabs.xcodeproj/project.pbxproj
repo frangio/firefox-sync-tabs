@@ -172,7 +172,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.frangio.FirefoxSyncTabs;
+				PRODUCT_BUNDLE_IDENTIFIER = net.frangio.FirefoxSyncTabs;
 				PRODUCT_NAME = FirefoxSyncTabs;
 				SDKROOT = iphoneos;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
@@ -259,7 +259,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.frangio.FirefoxSyncTabs;
+				PRODUCT_BUNDLE_IDENTIFIER = net.frangio.FirefoxSyncTabs;
 				PRODUCT_NAME = FirefoxSyncTabs;
 				SDKROOT = iphoneos;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;

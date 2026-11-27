@@ -1,6 +1,6 @@
 name: FirefoxSyncTabs
 options:
-  bundleIdPrefix: dev.frangio
+  bundleIdPrefix: net.frangio
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "16.0"
@@ -20,7 +20,7 @@ targets:
       path: App/Resources/Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.frangio.FirefoxSyncTabs
+        PRODUCT_BUNDLE_IDENTIFIER: net.frangio.FirefoxSyncTabs
         PRODUCT_NAME: FirefoxSyncTabs
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.10"

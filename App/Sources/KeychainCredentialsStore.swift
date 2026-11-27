@@ -17,10 +17,16 @@ enum KeychainStoreError: Error, LocalizedError {
 }
 
 struct KeychainCredentialsStore: Sendable {
-    private let service = "dev.frangio.FirefoxSyncTabs"
     private let account = "mozilla-sync-credentials"
     private let pendingRevocationsAccount = "mozilla-sync-pending-revocations"
-    private let installMarkerKey = "dev.frangio.FirefoxSyncTabs.installInitialized"
+
+    private var service: String {
+        Bundle.main.bundleIdentifier ?? "net.frangio.FirefoxSyncTabs"
+    }
+
+    private var installMarkerKey: String {
+        "\(service).installInitialized"
+    }
 
     /// Keychain items survive app uninstall on iOS. On first launch of a fresh install
     /// (detected via UserDefaults, which is cleared on uninstall), wipe any leftover item.
