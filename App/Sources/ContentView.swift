@@ -233,6 +233,16 @@ private struct TabRowView: View {
     let tab: SyncedTab
     @Environment(\.openURL) private var openURL
 
+    private var titleText: Text {
+        if tab.isPinned {
+            return Text(Image(systemName: "pin.fill"))
+                .font(.caption2)
+                .foregroundStyle(.orange)
+                + Text(" \(tab.displayTitle)")
+        }
+        return Text(tab.displayTitle)
+    }
+
     var body: some View {
         Button {
             openURL(tab.url)
@@ -242,17 +252,10 @@ private struct TabRowView: View {
                     .padding(.top, 2)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        if tab.isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.orange)
-                        }
-                        Text(tab.displayTitle)
-                            .font(.body)
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
-                    }
+                    titleText
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
 
                     HStack(spacing: 8) {
                         Text(tab.displayHost)
