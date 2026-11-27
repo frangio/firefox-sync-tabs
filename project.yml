@@ -1,0 +1,42 @@
+name: FirefoxSyncTabs
+options:
+  bundleIdPrefix: dev.frangio
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+
+packages:
+  FirefoxSyncCore:
+    path: Packages/FirefoxSyncCore
+
+targets:
+  FirefoxSyncTabs:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: App/Sources
+    info:
+      path: App/Resources/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.frangio.FirefoxSyncTabs
+        PRODUCT_NAME: FirefoxSyncTabs
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.10"
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        GENERATE_INFOPLIST_FILE: NO
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+    dependencies:
+      - package: FirefoxSyncCore
+        product: FirefoxSyncCore
+
+schemes:
+  FirefoxSyncTabs:
+    build:
+      targets:
+        FirefoxSyncTabs: all
+    run:
+      config: Debug

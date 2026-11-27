@@ -1,0 +1,361 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		00E2E2E00A3EA4BFD0A3B749 /* KeychainCredentialsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85AD5A5548F934F8F895FCD9 /* KeychainCredentialsStore.swift */; };
+		02E5E4765306C5C63D1BBFBA /* FirefoxSyncTabsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCAE44BFD5EFD938754C7E75 /* FirefoxSyncTabsApp.swift */; };
+		423545AD4A6F0E4122E735C5 /* QRScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 640B920CC3244B99E45CFAA2 /* QRScannerSheet.swift */; };
+		58BE9F628870E5560F0B7FC9 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78949E61329DD82676D641B3 /* ContentView.swift */; };
+		7CC05E9B01E116C552BCD35A /* FirefoxSyncCore in Frameworks */ = {isa = PBXBuildFile; productRef = 6DACFF4CA4FA2B69D2C9027A /* FirefoxSyncCore */; };
+		AABC0552816F4B15927BB855 /* FxASignInSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA8DCD7B19D171760A96525 /* FxASignInSheet.swift */; };
+		B116DBA8D0E06647DCA49E48 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE91F08540524E2042DEADF /* AppModel.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		155FD94525C60198B4095FD0 /* FirefoxSyncCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FirefoxSyncCore; path = Packages/FirefoxSyncCore; sourceTree = SOURCE_ROOT; };
+		640B920CC3244B99E45CFAA2 /* QRScannerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerSheet.swift; sourceTree = "<group>"; };
+		78949E61329DD82676D641B3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		85AD5A5548F934F8F895FCD9 /* KeychainCredentialsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainCredentialsStore.swift; sourceTree = "<group>"; };
+		CCE91F08540524E2042DEADF /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		CFCE103753B747CB649A2D10 /* FirefoxSyncTabs.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FirefoxSyncTabs.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DBA8DCD7B19D171760A96525 /* FxASignInSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FxASignInSheet.swift; sourceTree = "<group>"; };
+		DCAE44BFD5EFD938754C7E75 /* FirefoxSyncTabsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirefoxSyncTabsApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5F9D27AC5FDE354259ABE479 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7CC05E9B01E116C552BCD35A /* FirefoxSyncCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		355DE55A638F373BE62D48E9 = {
+			isa = PBXGroup;
+			children = (
+				49FC00C9B67EEA85B375B88E /* Packages */,
+				C9CFD28E49EEA8BD52DD851C /* Sources */,
+				D34CFC0AADDA518125B77D18 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		49FC00C9B67EEA85B375B88E /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				155FD94525C60198B4095FD0 /* FirefoxSyncCore */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		C9CFD28E49EEA8BD52DD851C /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				CCE91F08540524E2042DEADF /* AppModel.swift */,
+				78949E61329DD82676D641B3 /* ContentView.swift */,
+				DCAE44BFD5EFD938754C7E75 /* FirefoxSyncTabsApp.swift */,
+				DBA8DCD7B19D171760A96525 /* FxASignInSheet.swift */,
+				85AD5A5548F934F8F895FCD9 /* KeychainCredentialsStore.swift */,
+				640B920CC3244B99E45CFAA2 /* QRScannerSheet.swift */,
+			);
+			name = Sources;
+			path = App/Sources;
+			sourceTree = "<group>";
+		};
+		D34CFC0AADDA518125B77D18 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				CFCE103753B747CB649A2D10 /* FirefoxSyncTabs.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		35CA55BF17525F8F0318CF89 /* FirefoxSyncTabs */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E6A64DBBF5CC3DD64CF3B5E8 /* Build configuration list for PBXNativeTarget "FirefoxSyncTabs" */;
+			buildPhases = (
+				590A490A901497FBA4A165E5 /* Sources */,
+				5F9D27AC5FDE354259ABE479 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FirefoxSyncTabs;
+			packageProductDependencies = (
+				6DACFF4CA4FA2B69D2C9027A /* FirefoxSyncCore */,
+			);
+			productName = FirefoxSyncTabs;
+			productReference = CFCE103753B747CB649A2D10 /* FirefoxSyncTabs.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D8F67375FBAE8602109B6027 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					35CA55BF17525F8F0318CF89 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 62A7419952FD3A47B83EE20F /* Build configuration list for PBXProject "FirefoxSyncTabs" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 355DE55A638F373BE62D48E9;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				41BEFAC195D2D8192D8F6898 /* XCLocalSwiftPackageReference "Packages/FirefoxSyncCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D34CFC0AADDA518125B77D18 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				35CA55BF17525F8F0318CF89 /* FirefoxSyncTabs */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		590A490A901497FBA4A165E5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B116DBA8D0E06647DCA49E48 /* AppModel.swift in Sources */,
+				58BE9F628870E5560F0B7FC9 /* ContentView.swift in Sources */,
+				02E5E4765306C5C63D1BBFBA /* FirefoxSyncTabsApp.swift in Sources */,
+				AABC0552816F4B15927BB855 /* FxASignInSheet.swift in Sources */,
+				00E2E2E00A3EA4BFD0A3B749 /* KeychainCredentialsStore.swift in Sources */,
+				423545AD4A6F0E4122E735C5 /* QRScannerSheet.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0F1B009E5817CE15D439457B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.frangio.FirefoxSyncTabs;
+				PRODUCT_NAME = FirefoxSyncTabs;
+				SDKROOT = iphoneos;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 5.10;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		90F583055B11067DB77576E5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		CB92F287F9F1DDF64D1368B0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.frangio.FirefoxSyncTabs;
+				PRODUCT_NAME = FirefoxSyncTabs;
+				SDKROOT = iphoneos;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 5.10;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E798422C25E3E0CAF106F7B9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		62A7419952FD3A47B83EE20F /* Build configuration list for PBXProject "FirefoxSyncTabs" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				90F583055B11067DB77576E5 /* Debug */,
+				E798422C25E3E0CAF106F7B9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E6A64DBBF5CC3DD64CF3B5E8 /* Build configuration list for PBXNativeTarget "FirefoxSyncTabs" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CB92F287F9F1DDF64D1368B0 /* Debug */,
+				0F1B009E5817CE15D439457B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		41BEFAC195D2D8192D8F6898 /* XCLocalSwiftPackageReference "Packages/FirefoxSyncCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/FirefoxSyncCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		6DACFF4CA4FA2B69D2C9027A /* FirefoxSyncCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FirefoxSyncCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = D8F67375FBAE8602109B6027 /* Project object */;
+}
