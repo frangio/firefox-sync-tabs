@@ -346,4 +346,71 @@ final class FirefoxSyncCoreTests: XCTestCase {
         XCTAssertNil(FxAWebChannelMessage.parse(scriptMessageBody: ["detail": "{not-json"]))
         XCTAssertNil(FxAWebChannelMessage.parse(scriptMessageBody: ["detail": String(repeating: "a", count: 70_000)]))
     }
+
+    func testActiveDeviceFilterMatchesFxAAndSyncClientsAndDeduplicates() throws {
+        let sampleTab = SyncedTab(
+            id: "t1",
+            title: "Example",
+            url: try XCTUnwrap(URL(string: "https://example.com")),
+            lastUsed: Date(timeIntervalSince1970: 1_760_000_000)
+        )
+
+        let olderMac = SyncedDeviceTabs(
+            id: "sync-mac-old",
+            clientName: "Old Mac Name",
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            tabs: [sampleTab]
+        )
+        let newerMac = SyncedDeviceTabs(
+            id: "sync-mac-new",
+            clientName: "Stale Tab Record Name",
+            modifiedAt: Date(timeIntervalSince1970: 1_760_000_000),
+            tabs: [sampleTab]
+        )
+        let directMatchDevice = SyncedDeviceTabs(
+            id: "fxa-direct-2",
+            clientName: "Firefox on Linux",
+            modifiedAt: Date(timeIntervalSince1970: 1_750_000_000),
+            tabs: [sampleTab]
+        )
+        let orphanedOldPhone = SyncedDeviceTabs(
+            id: "orphan-2019",
+            clientName: "iPhone X (2019)",
+            modifiedAt: Date(timeIntervalSince1970: 1_550_000_000),
+            tabs: [sampleTab]
+        )
+        let disconnectedClient = SyncedDeviceTabs(
+            id: "sync-disconnected",
+            clientName: "Old Work Laptop",
+            modifiedAt: Date(timeIntervalSince1970: 1_650_000_000),
+            tabs: [sampleTab]
+        )
+        let selfDevice = SyncedDeviceTabs(
+            id: "fxa-current",
+            clientName: "This iPhone",
+            modifiedAt: Date(timeIntervalSince1970: 1_760_000_500),
+            tabs: [sampleTab]
+        )
+
+        let fxaDevices = [
+            FxADeviceRecord(id: "fxa-mac-1", name: "MacBook Pro \u{202E}", type: "desktop", isCurrentDevice: false),
+            FxADeviceRecord(id: "fxa-direct-2", name: "", type: "desktop", isCurrentDevice: false),
+            FxADeviceRecord(id: "fxa-current", name: "This iPhone", type: "mobile", isCurrentDevice: true),
+        ]
+        let syncClients = [
+            SyncClientRecord(id: "sync-mac-old", fxaDeviceID: "fxa-mac-1", name: "Old Mac"),
+            SyncClientRecord(id: "sync-mac-new", fxaDeviceID: "fxa-mac-1", name: "MacBook Pro"),
+            SyncClientRecord(id: "sync-disconnected", fxaDeviceID: "fxa-removed-device", name: "Old Work Laptop"),
+        ]
+
+        let filtered = ActiveDeviceFilter.filter(
+            devices: [olderMac, newerMac, directMatchDevice, orphanedOldPhone, disconnectedClient, selfDevice],
+            fxaDevices: fxaDevices,
+            syncClients: syncClients
+        )
+
+        XCTAssertEqual(filtered.map(\.id), ["sync-mac-new", "fxa-direct-2"])
+        XCTAssertEqual(filtered[0].clientName, "MacBook Pro")
+        XCTAssertEqual(filtered[1].clientName, "Firefox on Linux")
+    }
 }

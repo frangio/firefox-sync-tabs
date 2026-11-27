@@ -122,12 +122,6 @@ struct ContentView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-            } else if let email = model.credentials?.email, !email.isEmpty {
-                Section {
-                    Label("Signed in as \(email)", systemImage: "person.crop.circle.badge.checkmark")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             if devices.isEmpty {

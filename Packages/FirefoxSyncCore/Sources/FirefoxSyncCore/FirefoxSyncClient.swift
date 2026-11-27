@@ -3,6 +3,7 @@ import Foundation
 
 public struct FxAConfig: Equatable, Sendable {
     public let contentServerURL: URL
+    public let authServerURL: URL
     public let oauthServerURL: URL
     public let profileServerURL: URL
     public let tokenServerURL: URL
@@ -11,6 +12,7 @@ public struct FxAConfig: Equatable, Sendable {
 
     public static let firefoxIOS = FxAConfig(
         contentServerURL: URL(string: "https://accounts.firefox.com")!,
+        authServerURL: URL(string: "https://api.accounts.firefox.com")!,
         oauthServerURL: URL(string: "https://oauth.accounts.firefox.com")!,
         profileServerURL: URL(string: "https://profile.accounts.firefox.com")!,
         tokenServerURL: URL(string: "https://token.services.mozilla.com/1.0/sync/1.5")!,
@@ -20,6 +22,7 @@ public struct FxAConfig: Equatable, Sendable {
 
     public init(
         contentServerURL: URL,
+        authServerURL: URL = URL(string: "https://api.accounts.firefox.com")!,
         oauthServerURL: URL,
         profileServerURL: URL,
         tokenServerURL: URL,
@@ -27,6 +30,7 @@ public struct FxAConfig: Equatable, Sendable {
         redirectURI: String
     ) {
         self.contentServerURL = contentServerURL
+        self.authServerURL = authServerURL
         self.oauthServerURL = oauthServerURL
         self.profileServerURL = profileServerURL
         self.tokenServerURL = tokenServerURL
@@ -456,6 +460,8 @@ public actor FirefoxSyncClient {
     }
 
     public func fetchSyncedTabs(credentials: FxAAccountCredentials) async throws -> [SyncedDeviceTabs] {
+        async let activeFxADevicesTask = fetchActiveFxADevices(refreshToken: credentials.refreshToken)
+
         let accessToken = try await mintAccessToken(
             refreshToken: credentials.refreshToken,
             scope: FxAScope.oldSync,
@@ -516,14 +522,18 @@ public actor FirefoxSyncClient {
             throw firstDecodeError
         }
 
-        return devices.sorted { lhs, rhs in
-            let lDate = lhs.modifiedAt ?? .distantPast
-            let rDate = rhs.modifiedAt ?? .distantPast
-            if lDate != rDate {
-                return lDate > rDate
-            }
-            return lhs.clientName.localizedCaseInsensitiveCompare(rhs.clientName) == .orderedAscending
-        }
+        let activeFxADevices = try await activeFxADevicesTask
+        let syncClients = try await fetchSyncClients(
+            apiEndpoint: tokenServerResponse.apiEndpoint,
+            token: tokenServerResponse,
+            cryptoKeys: cryptoKeys
+        )
+
+        return ActiveDeviceFilter.filter(
+            devices: devices,
+            fxaDevices: activeFxADevices,
+            syncClients: syncClients
+        )
     }
 
     /// Revokes the OAuth refresh token on Mozilla's servers. Returns `true` if revocation succeeded.
@@ -583,6 +593,63 @@ public actor FirefoxSyncClient {
     }
 
     // MARK: - Private HTTP Helpers
+
+    private static let idleDeviceCutoffDays: Double = 21
+
+    private func fetchActiveFxADevices(refreshToken: String) async throws -> [FxADeviceRecord] {
+        var components = URLComponents(
+            url: config.authServerURL.appendingPathComponent("v1/account/devices"),
+            resolvingAgainstBaseURL: false
+        )
+        let cutoffMillis = max(
+            Int64(0),
+            Int64(((Date().timeIntervalSince1970 - Self.idleDeviceCutoffDays * 86_400) * 1000.0).rounded())
+        )
+        components?.queryItems = [
+            URLQueryItem(name: "filterIdleDevicesTimestamp", value: String(cutoffMillis)),
+        ]
+        guard let url = components?.url else {
+            throw FxAClientError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(refreshToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await performRequest(request, maxBytes: Self.maxControlResponseBytes)
+        try validateHTTP(response: response, data: data)
+        return try JSONDecoder().decode([FxADeviceRecord].self, from: data)
+    }
+
+    private func fetchSyncClients(
+        apiEndpoint: String,
+        token: TokenserverResponse,
+        cryptoKeys: CryptoKeysPayload
+    ) async throws -> [SyncClientRecord] {
+        let clientsKeyBundle = try cryptoKeys.keyBundle(for: "clients")
+        let clientsURL = try Self.validatedStorageURL(
+            apiEndpoint: apiEndpoint,
+            path: "storage/clients",
+            queryItems: [URLQueryItem(name: "full", value: "1")]
+        )
+        let clientsData: Data
+        do {
+            clientsData = try await hawkGET(
+                url: clientsURL,
+                token: token,
+                maxBytes: Self.maxControlResponseBytes
+            )
+        } catch let FxAClientError.httpError(statusCode, _) where statusCode == 404 {
+            return []
+        }
+        let bsos = try JSONDecoder().decode([SyncBSO].self, from: clientsData)
+        var records: [SyncClientRecord] = []
+        for bso in bsos {
+            if let record = try? TabsBSODecoder.decryptClientRecord(bso: bso, clientsKeyBundle: clientsKeyBundle) {
+                records.append(record)
+            }
+        }
+        return records
+    }
 
     private func fetchProfile(refreshToken: String) async throws -> ProfileResponse {
         let accessToken = try await mintAccessToken(

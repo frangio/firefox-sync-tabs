@@ -95,6 +95,112 @@ public struct SyncedDeviceTabs: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+public struct FxADeviceRecord: Decodable, Equatable, Sendable {
+    public let id: String
+    public let name: String?
+    public let type: String?
+    public let isCurrentDevice: Bool?
+
+    public init(id: String, name: String? = nil, type: String? = nil, isCurrentDevice: Bool? = nil) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.isCurrentDevice = isCurrentDevice
+    }
+}
+
+public struct SyncClientRecord: Equatable, Sendable {
+    public let id: String
+    public let fxaDeviceID: String?
+    public let name: String?
+    public let modifiedAt: Date?
+
+    public init(id: String, fxaDeviceID: String? = nil, name: String? = nil, modifiedAt: Date? = nil) {
+        self.id = id
+        self.fxaDeviceID = fxaDeviceID
+        self.name = name
+        self.modifiedAt = modifiedAt
+    }
+}
+
+struct RawClientRecord: Decodable {
+    let id: String
+    let name: String?
+    let fxaDeviceId: String?
+    let deleted: Bool?
+}
+
+public enum ActiveDeviceFilter {
+    /// Filters synced tab records down to devices that match an active Mozilla Account device,
+    /// mirroring Firefox's `clients.sys.mjs` + `TabsStorage` reconciliation.
+    public static func filter(
+        devices: [SyncedDeviceTabs],
+        fxaDevices: [FxADeviceRecord],
+        syncClients: [SyncClientRecord]
+    ) -> [SyncedDeviceTabs] {
+        var activeByFxAID: [String: FxADeviceRecord] = [:]
+        for device in fxaDevices where device.isCurrentDevice != true && !device.id.isEmpty {
+            activeByFxAID[device.id] = device
+        }
+
+        // Map Sync `clients` record IDs to their FxA device ID.
+        var syncIDToFxAID: [String: String] = [:]
+        for client in syncClients {
+            if let fxaID = client.fxaDeviceID, !fxaID.isEmpty {
+                syncIDToFxAID[client.id] = fxaID
+            }
+        }
+
+        // Keep only the most recently modified tabs record per active FxA device ID so
+        // stale duplicate Sync client records from reinstalls do not duplicate a device.
+        var bestByFxAID: [String: SyncedDeviceTabs] = [:]
+        for device in devices {
+            let matchedFxAID: String
+            if activeByFxAID[device.id] != nil {
+                matchedFxAID = device.id
+            } else if let mapped = syncIDToFxAID[device.id], activeByFxAID[mapped] != nil {
+                matchedFxAID = mapped
+            } else {
+                continue
+            }
+
+            let preferredName: String
+            if let rawFxAName = activeByFxAID[matchedFxAID]?.name {
+                let sanitized = TabsBSODecoder.sanitizeDisplayText(rawFxAName)
+                preferredName = sanitized.isEmpty ? device.clientName : sanitized
+            } else {
+                preferredName = device.clientName
+            }
+
+            let resolved = SyncedDeviceTabs(
+                id: device.id,
+                clientName: preferredName,
+                modifiedAt: device.modifiedAt,
+                tabs: device.tabs
+            )
+
+            if let existing = bestByFxAID[matchedFxAID] {
+                let existingDate = existing.modifiedAt ?? .distantPast
+                let candidateDate = resolved.modifiedAt ?? .distantPast
+                if candidateDate > existingDate {
+                    bestByFxAID[matchedFxAID] = resolved
+                }
+            } else {
+                bestByFxAID[matchedFxAID] = resolved
+            }
+        }
+
+        return bestByFxAID.values.sorted { lhs, rhs in
+            let lDate = lhs.modifiedAt ?? .distantPast
+            let rDate = rhs.modifiedAt ?? .distantPast
+            if lDate != rDate {
+                return lDate > rDate
+            }
+            return lhs.clientName.localizedCaseInsensitiveCompare(rhs.clientName) == .orderedAscending
+        }
+    }
+}
+
 struct RawTabsRecord: Decodable {
     let id: String
     let clientName: String?
@@ -169,6 +275,29 @@ public enum TabsBSODecoder {
             throw SyncCryptoError.recordIDMismatch(expected: "keys", actual: keysPayload.id)
         }
         return keysPayload
+    }
+
+    public static func decryptClientRecord(bso: SyncBSO, clientsKeyBundle: SyncKeyBundle) throws -> SyncClientRecord? {
+        let envelope = try JSONDecoder().decode(EncryptedBSOPayload.self, from: Data(bso.payload.utf8))
+        let plaintext = try clientsKeyBundle.decrypt(
+            ciphertextBase64: envelope.ciphertext,
+            ivBase64: envelope.iv,
+            hmacHex: envelope.hmac
+        )
+        let record = try JSONDecoder().decode(RawClientRecord.self, from: plaintext)
+        guard record.id == bso.id else {
+            throw SyncCryptoError.recordIDMismatch(expected: bso.id, actual: record.id)
+        }
+        if record.deleted == true {
+            return nil
+        }
+        let sanitizedName = record.name.map { sanitizeDisplayText($0) }
+        return SyncClientRecord(
+            id: record.id,
+            fxaDeviceID: (record.fxaDeviceId?.isEmpty == false) ? record.fxaDeviceId : nil,
+            name: (sanitizedName?.isEmpty == false) ? sanitizedName : nil,
+            modifiedAt: bso.modified.map { Date(timeIntervalSince1970: $0) }
+        )
     }
 
     public static func decryptDeviceTabs(bso: SyncBSO, tabsKeyBundle: SyncKeyBundle) throws -> SyncedDeviceTabs? {
