@@ -237,40 +237,45 @@ private struct TabRowView: View {
         Button {
             openURL(tab.url)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if tab.isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                    }
-                    Text(tab.displayTitle)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                }
+            HStack(alignment: .top, spacing: 12) {
+                FaviconView(iconURL: tab.iconURL, pageURL: tab.url)
+                    .padding(.top, 2)
 
-                HStack(spacing: 8) {
-                    Text(tab.displayHost)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-
-                    if let group = tab.tabGroupName {
-                        Text(group)
-                            .font(.caption2)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.orange.opacity(0.14), in: Capsule())
-                            .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if tab.isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                        }
+                        Text(tab.displayTitle)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
                     }
 
-                    Spacer()
+                    HStack(spacing: 8) {
+                        Text(tab.displayHost)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
 
-                    if let lastUsed = tab.lastUsed {
-                        Text(RelativeTime.string(for: lastUsed))
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                        if let group = tab.tabGroupName {
+                            Text(group)
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.orange.opacity(0.14), in: Capsule())
+                                .foregroundStyle(.orange)
+                        }
+
+                        Spacer()
+
+                        if let lastUsed = tab.lastUsed {
+                            Text(RelativeTime.string(for: lastUsed))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 }
             }

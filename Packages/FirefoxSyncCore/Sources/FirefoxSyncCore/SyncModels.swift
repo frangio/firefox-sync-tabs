@@ -42,6 +42,7 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let url: URL
+    public let iconURL: URL?
     public let lastUsed: Date?
     public let isInactive: Bool
     public let isPinned: Bool
@@ -52,6 +53,7 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         id: String,
         title: String,
         url: URL,
+        iconURL: URL? = nil,
         lastUsed: Date?,
         isInactive: Bool = false,
         isPinned: Bool = false,
@@ -61,6 +63,7 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.id = id
         self.title = title
         self.url = url
+        self.iconURL = iconURL
         self.lastUsed = lastUsed
         self.isInactive = isInactive
         self.isPinned = isPinned
@@ -110,6 +113,7 @@ struct RawTabGroup: Decodable {
 struct RawTabEntry: Decodable {
     let title: String?
     let urlHistory: [String]?
+    let icon: String?
     let lastUsed: Int64?
     let inactive: Bool?
     let pinned: Bool?
@@ -119,6 +123,7 @@ struct RawTabEntry: Decodable {
     enum CodingKeys: String, CodingKey {
         case title
         case urlHistory
+        case icon
         case lastUsed
         case inactive
         case pinned
@@ -130,6 +135,7 @@ struct RawTabEntry: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         title = try container.decodeIfPresent(String.self, forKey: .title)
         urlHistory = try container.decodeIfPresent([String].self, forKey: .urlHistory)
+        icon = try container.decodeIfPresent(String.self, forKey: .icon)
         inactive = try container.decodeIfPresent(Bool.self, forKey: .inactive)
         pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
         tabGroupId = try container.decodeIfPresent(String.self, forKey: .tabGroupId)
@@ -211,6 +217,7 @@ public enum TabsBSODecoder {
                 id: "\(record.id)#\(index)#\(firstURLString)",
                 title: sanitizeDisplayText(entry.title ?? ""),
                 url: url,
+                iconURL: entry.icon.flatMap { validatedIconURL(from: $0) },
                 lastUsed: lastUsedDate,
                 isInactive: entry.inactive ?? false,
                 isPinned: entry.pinned ?? false,
@@ -263,6 +270,19 @@ public enum TabsBSODecoder {
         guard let components = URLComponents(string: rawString),
               let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil,
+              components.password == nil,
+              let url = components.url else {
+            return nil
+        }
+        return url
+    }
+
+    /// Accepts only `https` favicon URLs with a non-empty host and no userinfo.
+    public static func validatedIconURL(from rawString: String) -> URL? {
+        guard let components = URLComponents(string: rawString),
+              components.scheme?.lowercased() == "https",
               let host = components.host, !host.isEmpty,
               components.user == nil,
               components.password == nil,

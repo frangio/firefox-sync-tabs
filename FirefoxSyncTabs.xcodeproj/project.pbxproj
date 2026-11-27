@@ -12,12 +12,14 @@
 		423545AD4A6F0E4122E735C5 /* QRScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 640B920CC3244B99E45CFAA2 /* QRScannerSheet.swift */; };
 		58BE9F628870E5560F0B7FC9 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78949E61329DD82676D641B3 /* ContentView.swift */; };
 		7CC05E9B01E116C552BCD35A /* FirefoxSyncCore in Frameworks */ = {isa = PBXBuildFile; productRef = 6DACFF4CA4FA2B69D2C9027A /* FirefoxSyncCore */; };
+		98819BDDDECC3520349933F1 /* FaviconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C0FDD5F5CED4239F6A671A7 /* FaviconView.swift */; };
 		AABC0552816F4B15927BB855 /* FxASignInSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA8DCD7B19D171760A96525 /* FxASignInSheet.swift */; };
 		B116DBA8D0E06647DCA49E48 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE91F08540524E2042DEADF /* AppModel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		155FD94525C60198B4095FD0 /* FirefoxSyncCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FirefoxSyncCore; path = Packages/FirefoxSyncCore; sourceTree = SOURCE_ROOT; };
+		2C0FDD5F5CED4239F6A671A7 /* FaviconView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaviconView.swift; sourceTree = "<group>"; };
 		640B920CC3244B99E45CFAA2 /* QRScannerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerSheet.swift; sourceTree = "<group>"; };
 		78949E61329DD82676D641B3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		85AD5A5548F934F8F895FCD9 /* KeychainCredentialsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainCredentialsStore.swift; sourceTree = "<group>"; };
@@ -61,6 +63,7 @@
 			children = (
 				CCE91F08540524E2042DEADF /* AppModel.swift */,
 				78949E61329DD82676D641B3 /* ContentView.swift */,
+				2C0FDD5F5CED4239F6A671A7 /* FaviconView.swift */,
 				DCAE44BFD5EFD938754C7E75 /* FirefoxSyncTabsApp.swift */,
 				DBA8DCD7B19D171760A96525 /* FxASignInSheet.swift */,
 				85AD5A5548F934F8F895FCD9 /* KeychainCredentialsStore.swift */,
@@ -143,6 +146,7 @@
 			files = (
 				B116DBA8D0E06647DCA49E48 /* AppModel.swift in Sources */,
 				58BE9F628870E5560F0B7FC9 /* ContentView.swift in Sources */,
+				98819BDDDECC3520349933F1 /* FaviconView.swift in Sources */,
 				02E5E4765306C5C63D1BBFBA /* FirefoxSyncTabsApp.swift in Sources */,
 				AABC0552816F4B15927BB855 /* FxASignInSheet.swift in Sources */,
 				00E2E2E00A3EA4BFD0A3B749 /* KeychainCredentialsStore.swift in Sources */,

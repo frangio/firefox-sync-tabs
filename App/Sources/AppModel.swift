@@ -137,6 +137,7 @@ final class AppModel: ObservableObject {
     }
 
     func refreshTabs() async {
+        await FaviconLoader.shared.clearFailures()
         if isDemoMode {
             lastSyncedAt = Date()
             return
@@ -220,6 +221,7 @@ final class AppModel: ObservableObject {
                         id: "1",
                         title: "Pairing Flow Architecture | Firefox Ecosystem Platform",
                         url: URL(string: "https://mozilla.github.io/ecosystem-platform/explanation/pairing-flow-architecture")!,
+                        iconURL: URL(string: "https://www.mozilla.org/media/img/favicons/mozilla/favicon.d25d81d39065.ico")!,
                         lastUsed: now.addingTimeInterval(-90),
                         isPinned: true,
                         tabGroupName: "Research"
@@ -228,6 +230,7 @@ final class AppModel: ObservableObject {
                         id: "2",
                         title: "SwiftUI NavigationSplitView Documentation",
                         url: URL(string: "https://developer.apple.com/documentation/swiftui/navigationsplitview")!,
+                        iconURL: URL(string: "https://developer.apple.com/favicon.ico")!,
                         lastUsed: now.addingTimeInterval(-420)
                     ),
                     SyncedTab(
@@ -241,6 +244,7 @@ final class AppModel: ObservableObject {
                         id: "4",
                         title: "Hacker News",
                         url: URL(string: "https://news.ycombinator.com/")!,
+                        iconURL: URL(string: "https://news.ycombinator.com/y18.svg")!,
                         lastUsed: now.addingTimeInterval(-3600)
                     ),
                 ]
@@ -254,6 +258,7 @@ final class AppModel: ObservableObject {
                         id: "5",
                         title: "Pull Requests · mozilla/application-services",
                         url: URL(string: "https://github.com/mozilla/application-services/pulls")!,
+                        iconURL: URL(string: "https://github.githubassets.com/favicons/favicon.png")!,
                         lastUsed: now.addingTimeInterval(-5500)
                     ),
                     SyncedTab(

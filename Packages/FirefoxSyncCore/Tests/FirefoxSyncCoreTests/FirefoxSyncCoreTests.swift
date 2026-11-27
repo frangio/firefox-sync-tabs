@@ -191,6 +191,13 @@ final class FirefoxSyncCoreTests: XCTestCase {
         XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "https://trusted.com@evil.example/login"))
         XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "https://user:pass@example.com/"))
 
+        XCTAssertNotNil(TabsBSODecoder.validatedIconURL(from: "https://example.com/favicon.ico"))
+        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "http://example.com/favicon.ico"))
+        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "page-icon:https://example.com/"))
+        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "data:image/png;base64,AAAA"))
+        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "https://user@example.com/favicon.ico"))
+        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "https:///favicon.ico"))
+
         let keyBundle = try SyncKeyBundle(
             encryptionKey: Data(repeating: 0x11, count: 32),
             hmacKey: Data(repeating: 0x22, count: 32)
