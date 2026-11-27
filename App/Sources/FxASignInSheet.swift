@@ -29,20 +29,13 @@ struct FxASignInSheet: View {
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
-            .navigationTitle(titleText)
+            .navigationTitle(currentHost)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
                 }
             }
-        }
-    }
-
-    private var titleText: String {
-        switch mode {
-        case .email: return currentHost
-        case .pairing: return "Pair with Firefox"
         }
     }
 }
@@ -146,16 +139,15 @@ private struct FxAWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             isLoading.wrappedValue = true
-            if let host = webView.url?.host {
-                currentHost.wrappedValue = host
-            }
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            currentHost.wrappedValue = webView.url?.host ?? ""
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isLoading.wrappedValue = false
-            if let host = webView.url?.host {
-                currentHost.wrappedValue = host
-            }
+            currentHost.wrappedValue = webView.url?.host ?? ""
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -176,16 +168,40 @@ private struct FxAWebView: UIViewRepresentable {
             onError(error.localizedDescription)
         }
 
+        private static let allowedSignInHosts: Set<String> = [
+            "accounts.firefox.com",
+            "accounts.google.com",
+            "appleid.apple.com",
+        ]
+
         func webView(
             _ webView: WKWebView,
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
-            if let url = navigationAction.request.url,
-               url.absoluteString.hasPrefix(FxAConfig.firefoxIOS.redirectURI) {
+            guard let url = navigationAction.request.url else {
                 decisionHandler(.cancel)
                 return
             }
+            if url.absoluteString.hasPrefix(FxAConfig.firefoxIOS.redirectURI) {
+                decisionHandler(.cancel)
+                return
+            }
+
+            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            if isMainFrame {
+                guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                      components.scheme?.lowercased() == "https",
+                      components.port == nil,
+                      components.user == nil,
+                      components.password == nil,
+                      let host = components.host?.lowercased(),
+                      Self.allowedSignInHosts.contains(host) else {
+                    decisionHandler(.cancel)
+                    return
+                }
+            }
+
             decisionHandler(.allow)
         }
 
@@ -200,19 +216,23 @@ private struct FxAWebView: UIViewRepresentable {
 
             let origin = message.frameInfo.securityOrigin
             let expectedHost = FxAConfig.firefoxIOS.contentServerURL.host?.lowercased()
+            let expectedPort = FxAConfig.firefoxIOS.contentServerURL.port ?? 0
             guard origin.`protocol` == "https",
-                  origin.host.lowercased() == expectedHost else {
+                  origin.host.lowercased() == expectedHost,
+                  origin.port == expectedPort else {
                 return
             }
 
             guard let body = message.body as? [String: Any],
                   let detail = body["detail"] as? [String: Any],
+                  detail["id"] as? String == "account_updates",
                   let msg = detail["message"] as? [String: Any],
                   let command = msg["command"] as? String else {
                 return
             }
 
             let messageID = parseMessageID(msg["messageId"])
+            let senderFrame = message.frameInfo
 
             switch command {
             case "fxaccounts:fxa_status":
@@ -224,19 +244,26 @@ private struct FxAWebView: UIViewRepresentable {
                         "engines": ["tabs"],
                     ]
                 ]
-                sendReply(to: webView, messageID: messageID, command: command, data: payload)
+                sendReply(to: webView, in: senderFrame, messageID: messageID, command: command, data: payload)
 
             case "fxaccounts:can_link_account":
                 guard let messageID else { return }
-                sendReply(to: webView, messageID: messageID, command: command, data: ["ok": true])
+                sendReply(to: webView, in: senderFrame, messageID: messageID, command: command, data: ["ok": true])
 
             case "fxaccounts:pair_oauth_start":
                 guard let messageID else { return }
                 if isPairingV2, let flow = pendingFlow {
-                    sendReply(to: webView, messageID: messageID, command: command, data: flow.pairingStartParameters)
+                    sendReply(
+                        to: webView,
+                        in: senderFrame,
+                        messageID: messageID,
+                        command: command,
+                        data: flow.pairingStartParameters
+                    )
                 } else {
                     sendReply(
                         to: webView,
+                        in: senderFrame,
                         messageID: messageID,
                         command: command,
                         data: ["error": ["message": "Pairing OAuth flow is not active."]]
@@ -255,14 +282,8 @@ private struct FxAWebView: UIViewRepresentable {
                 onComplete(code, state, flow)
 
             default:
-                if let messageID {
-                    sendReply(
-                        to: webView,
-                        messageID: messageID,
-                        command: command,
-                        data: ["error": "Unrecognized FxAccountsWebChannel command: \(command)"]
-                    )
-                }
+                // Ignore unknown commands rather than echoing untrusted command names back into JS.
+                break
             }
         }
 
@@ -272,29 +293,41 @@ private struct FxAWebView: UIViewRepresentable {
             return nil
         }
 
-        private func sendReply(to webView: WKWebView, messageID: Int, command: String, data: [String: Any]) {
-            guard JSONSerialization.isValidJSONObject(data),
-                  let jsonData = try? JSONSerialization.data(withJSONObject: data),
+        private func sendReply(
+            to webView: WKWebView,
+            in frame: WKFrameInfo,
+            messageID: Int,
+            command: String,
+            data: [String: Any]
+        ) {
+            let envelope: [String: Any] = [
+                "id": "account_updates",
+                "message": [
+                    "messageId": messageID,
+                    "command": command,
+                    "data": data,
+                ],
+            ]
+            guard JSONSerialization.isValidJSONObject(envelope),
+                  let jsonData = try? JSONSerialization.data(withJSONObject: envelope),
                   let jsonString = String(data: jsonData, encoding: .utf8) else {
                 return
             }
 
+            // Pass the serialized envelope via structured JS arguments bound to the requesting frame
+            // rather than interpolating command or payload strings into JS source.
             let script = """
-            (function() {
-                var msg = {
-                    id: "account_updates",
-                    message: {
-                        messageId: \(messageID),
-                        command: "\(command)",
-                        data: \(jsonString)
-                    }
-                };
-                window.dispatchEvent(new CustomEvent('WebChannelMessageToContent', {
-                    detail: JSON.stringify(msg)
-                }));
-            })();
+            window.dispatchEvent(new CustomEvent('WebChannelMessageToContent', {
+                detail: payload
+            }));
             """
-            webView.evaluateJavaScript(script, completionHandler: nil)
+            webView.callAsyncJavaScript(
+                script,
+                arguments: ["payload": jsonString],
+                in: frame,
+                in: .page,
+                completionHandler: nil
+            )
         }
     }
 }

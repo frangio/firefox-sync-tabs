@@ -19,8 +19,44 @@ enum KeychainStoreError: Error, LocalizedError {
 struct KeychainCredentialsStore: Sendable {
     private let service = "dev.frangio.FirefoxSyncTabs"
     private let account = "mozilla-sync-credentials"
+    private let pendingRevocationsAccount = "mozilla-sync-pending-revocations"
+    private let installMarkerKey = "dev.frangio.FirefoxSyncTabs.installInitialized"
+
+    /// Keychain items survive app uninstall on iOS. On first launch of a fresh install
+    /// (detected via UserDefaults, which is cleared on uninstall), wipe any leftover item.
+    func clearStaleCredentialsOnFreshInstall() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: installMarkerKey) else { return }
+        try? delete()
+        try? savePendingRevocations([])
+        defaults.set(true, forKey: installMarkerKey)
+    }
 
     func load() throws -> FxAAccountCredentials? {
+        try loadCodable(FxAAccountCredentials.self, account: account)
+    }
+
+    func save(_ credentials: FxAAccountCredentials) throws {
+        try saveCodable(credentials, account: account)
+    }
+
+    func delete() throws {
+        try deleteItem(account: account)
+    }
+
+    func loadPendingRevocations() -> [String] {
+        (try? loadCodable([String].self, account: pendingRevocationsAccount)) ?? []
+    }
+
+    func savePendingRevocations(_ tokens: [String]) throws {
+        if tokens.isEmpty {
+            try deleteItem(account: pendingRevocationsAccount)
+        } else {
+            try saveCodable(tokens, account: pendingRevocationsAccount)
+        }
+    }
+
+    private func loadCodable<T: Decodable>(_ type: T.Type, account: String) throws -> T? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -36,11 +72,11 @@ struct KeychainCredentialsStore: Sendable {
         guard status == errSecSuccess, let data = item as? Data else {
             throw KeychainStoreError.unexpectedStatus(status)
         }
-        return try JSONDecoder().decode(FxAAccountCredentials.self, from: data)
+        return try JSONDecoder().decode(T.self, from: data)
     }
 
-    func save(_ credentials: FxAAccountCredentials) throws {
-        let data = try JSONEncoder().encode(credentials)
+    private func saveCodable<T: Encodable>(_ value: T, account: String) throws {
+        let data = try JSONEncoder().encode(value)
         let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -48,7 +84,7 @@ struct KeychainCredentialsStore: Sendable {
         ]
         let attributes: [String: Any] = [
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
 
         let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
@@ -66,12 +102,15 @@ struct KeychainCredentialsStore: Sendable {
         }
     }
 
-    func delete() {
+    private func deleteItem(account: String) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw KeychainStoreError.unexpectedStatus(status)
+        }
     }
 }

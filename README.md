@@ -6,7 +6,7 @@ Read-only iPhone and iPad SwiftUI app that fetches your open Firefox desktop tab
 
 - **Sign-in without Fastly bot workarounds:** Uses Mozilla's official mobile OAuth + WebChannel flow (`WKWebView` on `accounts.firefox.com`) with Firefox for iOS's public OAuth client ID (`1b1a3e44c54fbb58`). Supports both **QR code pairing** (`firefox.com/pair` on your MacBook) and **Mozilla Account email/password/passkey sign-in**.
 - **End-to-end decryption on device:** Decrypts the ECDH-ES/A256GCM scoped-key JWE (`oldsync` `kSync`), authenticates to Mozilla's Sync Tokenserver, fetches `storage/crypto/keys` and `storage/tabs?full=1` with Hawk-signed GET requests, and decrypts BSO payloads with HMAC-SHA256 + AES-256-CBC.
-- **Read-only & local Keychain storage:** Only requests `profile` and `https://identity.mozilla.com/apps/oldsync` scopes, never writes to Sync storage, and stores the refresh token and `kSync` key only in this device's Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`).
+- **Read-only tab fetching & security note:** This app only issues read-only `GET` requests for `storage/crypto/keys` and `storage/tabs`, and stores credentials exclusively in this device's Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). However, Mozilla's `https://identity.mozilla.com/apps/oldsync` scope and root `kSync` key technically grant read/write access to all Sync collections on your account, and reusing Firefox for iOS's public client ID (`1b1a3e44c54fbb58`) is intended strictly for personal use—do not distribute this app publicly under that client ID.
 
 ## Project layout
 

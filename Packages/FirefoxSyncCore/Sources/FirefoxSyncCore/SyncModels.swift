@@ -42,7 +42,6 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let url: URL
-    public let urlHistory: [String]
     public let lastUsed: Date?
     public let isInactive: Bool
     public let isPinned: Bool
@@ -53,7 +52,6 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         id: String,
         title: String,
         url: URL,
-        urlHistory: [String],
         lastUsed: Date?,
         isInactive: Bool = false,
         isPinned: Bool = false,
@@ -63,7 +61,6 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.id = id
         self.title = title
         self.url = url
-        self.urlHistory = urlHistory
         self.lastUsed = lastUsed
         self.isInactive = isInactive
         self.isPinned = isPinned
@@ -152,6 +149,9 @@ struct RawTabEntry: Decodable {
 
 public enum TabsBSODecoder {
     public static func decryptCryptoKeys(bso: SyncBSO, rootKeyBundle: SyncKeyBundle) throws -> CryptoKeysPayload {
+        guard bso.id == "keys" else {
+            throw SyncCryptoError.recordIDMismatch(expected: "keys", actual: bso.id)
+        }
         let envelope = try JSONDecoder().decode(EncryptedBSOPayload.self, from: Data(bso.payload.utf8))
         let plaintext = try rootKeyBundle.decrypt(
             ciphertextBase64: envelope.ciphertext,
@@ -159,8 +159,8 @@ public enum TabsBSODecoder {
             hmacHex: envelope.hmac
         )
         let keysPayload = try JSONDecoder().decode(CryptoKeysPayload.self, from: plaintext)
-        guard keysPayload.id == bso.id else {
-            throw SyncCryptoError.recordIDMismatch(expected: bso.id, actual: keysPayload.id)
+        guard keysPayload.id == "keys" else {
+            throw SyncCryptoError.recordIDMismatch(expected: "keys", actual: keysPayload.id)
         }
         return keysPayload
     }
@@ -185,9 +185,7 @@ public enum TabsBSODecoder {
         for (index, entry) in (record.tabs ?? []).enumerated() {
             let history = entry.urlHistory ?? []
             guard let firstURLString = history.first,
-                  let url = URL(string: firstURLString),
-                  let scheme = url.scheme?.lowercased(),
-                  scheme == "http" || scheme == "https" else {
+                  let url = validatedTabURL(from: firstURLString) else {
                 continue
             }
 
@@ -201,18 +199,18 @@ public enum TabsBSODecoder {
             }
 
             let groupName: String?
-            if let groupID = entry.tabGroupId, !groupID.isEmpty {
-                let candidate = groups[groupID]?.name?.trimmingCharacters(in: .whitespacesAndNewlines)
-                groupName = (candidate?.isEmpty == false) ? candidate : nil
+            if let groupID = entry.tabGroupId, !groupID.isEmpty,
+               let rawGroup = groups[groupID]?.name {
+                let sanitized = sanitizeDisplayText(rawGroup)
+                groupName = sanitized.isEmpty ? nil : sanitized
             } else {
                 groupName = nil
             }
 
             let tab = SyncedTab(
                 id: "\(record.id)#\(index)#\(firstURLString)",
-                title: entry.title ?? "",
+                title: sanitizeDisplayText(entry.title ?? ""),
                 url: url,
-                urlHistory: history,
                 lastUsed: lastUsedDate,
                 isInactive: entry.inactive ?? false,
                 isPinned: entry.pinned ?? false,
@@ -236,9 +234,8 @@ public enum TabsBSODecoder {
             }
         }
 
-        let clientName = (record.clientName?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap {
-            $0.isEmpty ? nil : $0
-        } ?? "Firefox Device"
+        let sanitizedClientName = sanitizeDisplayText(record.clientName ?? "")
+        let clientName = sanitizedClientName.isEmpty ? "Firefox Device" : sanitizedClientName
 
         return SyncedDeviceTabs(
             id: record.id,
@@ -246,5 +243,32 @@ public enum TabsBSODecoder {
             modifiedAt: bso.modified.map { Date(timeIntervalSince1970: $0) },
             tabs: indexed.map(\.element)
         )
+    }
+
+    /// Strips Unicode bidirectional override/isolate control characters and trims whitespace.
+    public static func sanitizeDisplayText(_ text: String) -> String {
+        let filtered = text.unicodeScalars.filter { scalar in
+            switch scalar.value {
+            case 0x061C, 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069:
+                return false
+            default:
+                return true
+            }
+        }
+        return String(String.UnicodeScalarView(filtered)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Accepts only `http`/`https` URLs with a non-empty host and no userinfo (`user@host` spoofing).
+    public static func validatedTabURL(from rawString: String) -> URL? {
+        guard let components = URLComponents(string: rawString),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil,
+              components.password == nil,
+              let url = components.url else {
+            return nil
+        }
+        return url
     }
 }

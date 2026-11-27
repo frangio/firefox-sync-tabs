@@ -4,11 +4,15 @@ import Foundation
 public enum HawkError: Error, LocalizedError, Equatable {
     case missingHost
     case unsupportedScheme(String?)
+    case invalidTimestamp
+    case invalidHeaderField
 
     public var errorDescription: String? {
         switch self {
         case .missingHost: return "URL is missing a host for Hawk authentication."
         case .unsupportedScheme(let scheme): return "Unsupported URL scheme for Hawk: \(scheme ?? "nil")."
+        case .invalidTimestamp: return "Invalid timestamp for Hawk authentication."
+        case .invalidHeaderField: return "Invalid characters in Hawk header parameter."
         }
     }
 }
@@ -23,7 +27,17 @@ public struct HawkAuth: Sendable {
         nonce: String,
         ext: String = ""
     ) throws -> String {
-        guard let host = url.host else {
+        guard timestamp > 0 else {
+            throw HawkError.invalidTimestamp
+        }
+        guard !id.isEmpty,
+              !nonce.isEmpty,
+              isSafeHeaderValue(id),
+              isSafeHeaderValue(nonce),
+              isSafeHeaderValue(ext) else {
+            throw HawkError.invalidHeaderField
+        }
+        guard let host = url.host, !host.isEmpty else {
             throw HawkError.missingHost
         }
 
@@ -72,6 +86,12 @@ public struct HawkAuth: Sendable {
             bytes[i] = UInt8.random(in: 0...255)
         }
         return Base64URL.encode(Data(bytes))
+    }
+
+    private static func isSafeHeaderValue(_ value: String) -> Bool {
+        !value.unicodeScalars.contains { scalar in
+            scalar.value < 0x20 || scalar.value == 0x7f || scalar == "\"" || scalar == "\\"
+        }
     }
 
     private static func requestResource(from url: URL) -> String {

@@ -109,16 +109,191 @@ final class FirefoxSyncCoreTests: XCTestCase {
         XCTAssertEqual(query["keys_jwk"], flow.keysJWKParameter)
         XCTAssertEqual(query["scope"], "\(FxAScope.profile) \(FxAScope.oldSync)")
 
-        let v2QR = try XCTUnwrap(URL(string: "https://accounts.firefox.com/pair#channel_id=abc&channel_key=def&v=2"))
+        let v2QR = try XCTUnwrap(URL(string: "https://accounts.firefox.com/pair#channel_id=abc_123&channel_key=def-456&v=2"))
         let v2Result = try flow.pairingWebViewURL(from: v2QR)
         XCTAssertTrue(v2Result.isV2)
-        XCTAssertTrue(v2Result.url.absoluteString.contains("embed=customtab"))
-        XCTAssertEqual(v2Result.url.fragment, "channel_id=abc&channel_key=def&v=2")
+        XCTAssertEqual(
+            v2Result.url.absoluteString,
+            "https://accounts.firefox.com/pair?embed=customtab#channel_id=abc_123&channel_key=def-456&v=2"
+        )
+
+        // Query strings in a scanned v2 URL must never be forwarded into the rebuilt URL.
+        let v2WithInjectedQuery = try XCTUnwrap(
+            URL(string: "https://accounts.firefox.com/pair?redirect_to=https://evil.example#channel_id=abc&channel_key=def&v=2")
+        )
+        let v2Clean = try flow.pairingWebViewURL(from: v2WithInjectedQuery)
+        XCTAssertEqual(
+            v2Clean.url.absoluteString,
+            "https://accounts.firefox.com/pair?embed=customtab#channel_id=abc&channel_key=def&v=2"
+        )
 
         let v1QR = try XCTUnwrap(URL(string: "https://accounts.firefox.com/pair#channel_id=abc&channel_key=def"))
         let v1Result = try flow.pairingWebViewURL(from: v1QR)
         XCTAssertFalse(v1Result.isV2)
         XCTAssertEqual(v1Result.url.path, "/pair/supp")
         XCTAssertEqual(v1Result.url.fragment, "channel_id=abc&channel_key=def")
+    }
+
+    func testPairingQRValidationRejectsMaliciousURLs() throws {
+        let badURLs = [
+            "http://accounts.firefox.com/pair#channel_id=abc&channel_key=def&v=2",
+            "https://accounts.firefox.com:8443/pair#channel_id=abc&channel_key=def&v=2",
+            "https://user@accounts.firefox.com/pair#channel_id=abc&channel_key=def&v=2",
+            "https://accounts.firefox.com/settings#channel_id=abc&channel_key=def&v=2",
+            "https://evil.example/pair#channel_id=abc&channel_key=def&v=2",
+            "https://accounts.firefox.com/pair#v=2",
+            "https://accounts.firefox.com/pair#channel_id=abc&channel_key=def&v=3",
+            "https://accounts.firefox.com/pair#channel_id=abc&channel_key=def&extra=1",
+            "https://accounts.firefox.com/pair#channel_id=abc&channel_id=xyz&channel_key=def",
+            "https://accounts.firefox.com/pair#channel_id=../bad&channel_key=def",
+        ]
+        for raw in badURLs {
+            let url = try XCTUnwrap(URL(string: raw))
+            XCTAssertThrowsError(try FxAPendingOAuthFlow.parsePairingQR(url), "Expected failure for \(raw)")
+        }
+    }
+
+    func testJWERejectsCriticalHeadersAndWrongIVLength() throws {
+        let privateKey = P256.KeyAgreement.PrivateKey()
+        let epk = try ScopedKeysJWE.publicJWK(from: P256.KeyAgreement.PrivateKey())
+
+        let critHeader: [String: Any] = [
+            "alg": "ECDH-ES",
+            "enc": "A256GCM",
+            "crit": ["exp"],
+            "epk": ["kty": epk.kty, "crv": epk.crv, "x": epk.x, "y": epk.y],
+        ]
+        let critHeaderB64 = Base64URL.encode(try JSONSerialization.data(withJSONObject: critHeader))
+        let critJWE = "\(critHeaderB64)..\(Base64URL.encode(Data(repeating: 1, count: 12))).\(Base64URL.encode(Data([1, 2]))).\(Base64URL.encode(Data(repeating: 2, count: 16)))"
+        XCTAssertThrowsError(try ScopedKeysJWE.decrypt(compactJWE: critJWE, privateKey: privateKey)) { error in
+            XCTAssertEqual(error as? JWEError, .unsupportedCriticalHeaders)
+        }
+
+        let validHeader: [String: Any] = [
+            "alg": "ECDH-ES",
+            "enc": "A256GCM",
+            "epk": ["kty": epk.kty, "crv": epk.crv, "x": epk.x, "y": epk.y],
+        ]
+        let validHeaderB64 = Base64URL.encode(try JSONSerialization.data(withJSONObject: validHeader))
+        let shortIVJWE = "\(validHeaderB64)..\(Base64URL.encode(Data(repeating: 1, count: 8))).\(Base64URL.encode(Data([1, 2]))).\(Base64URL.encode(Data(repeating: 2, count: 16)))"
+        XCTAssertThrowsError(try ScopedKeysJWE.decrypt(compactJWE: shortIVJWE, privateKey: privateKey)) { error in
+            XCTAssertEqual(error as? JWEError, .invalidIVLength)
+        }
+    }
+
+    func testTabURLValidationAndCryptoKeysIDBinding() throws {
+        XCTAssertNotNil(TabsBSODecoder.validatedTabURL(from: "https://example.com/path?a=1"))
+        XCTAssertNotNil(TabsBSODecoder.validatedTabURL(from: "http://example.com"))
+        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "javascript:alert(1)"))
+        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "file:///etc/passwd"))
+        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "about:config"))
+        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "https:///no-host"))
+        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "https://trusted.com@evil.example/login"))
+        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "https://user:pass@example.com/"))
+
+        let keyBundle = try SyncKeyBundle(
+            encryptionKey: Data(repeating: 0x11, count: 32),
+            hmacKey: Data(repeating: 0x22, count: 32)
+        )
+        let wrongIDBSO = SyncBSO(id: "not-keys", payload: "{}")
+        XCTAssertThrowsError(try TabsBSODecoder.decryptCryptoKeys(bso: wrongIDBSO, rootKeyBundle: keyBundle)) { error in
+            XCTAssertEqual(error as? SyncCryptoError, .recordIDMismatch(expected: "keys", actual: "not-keys"))
+        }
+    }
+
+    func testStorageEndpointTimestampAndHawkGuards() throws {
+        XCTAssertNoThrow(
+            try FirefoxSyncClient.validatedStorageURL(
+                apiEndpoint: "https://sync-1-us-west1-g.sync.services.mozilla.com/1.5/12345",
+                path: "storage/tabs"
+            )
+        )
+        XCTAssertThrowsError(
+            try FirefoxSyncClient.validatedStorageURL(
+                apiEndpoint: "http://sync.example.com/1.5/12345",
+                path: "storage/tabs"
+            )
+        ) { error in
+            XCTAssertEqual(error as? FxAClientError, .insecureStorageEndpoint)
+        }
+        XCTAssertThrowsError(
+            try FirefoxSyncClient.validatedStorageURL(
+                apiEndpoint: "https://user@sync.example.com/1.5/12345",
+                path: "storage/tabs"
+            )
+        ) { error in
+            XCTAssertEqual(error as? FxAClientError, .insecureStorageEndpoint)
+        }
+        XCTAssertThrowsError(
+            try FirefoxSyncClient.validatedStorageURL(
+                apiEndpoint: "https://sync.example.com/1.5/12345?foo=bar",
+                path: "storage/tabs"
+            )
+        ) { error in
+            XCTAssertEqual(error as? FxAClientError, .insecureStorageEndpoint)
+        }
+        XCTAssertThrowsError(
+            try FirefoxSyncClient.validatedStorageURL(
+                apiEndpoint: "https://sync.example.com/1.5/12345#frag",
+                path: "storage/tabs"
+            )
+        ) { error in
+            XCTAssertEqual(error as? FxAClientError, .insecureStorageEndpoint)
+        }
+        XCTAssertTrue(FirefoxSyncClient.isSafeHeaderToken("1526414944666-zgTjf5oXmPmBjxwXWFsDWg"))
+        XCTAssertFalse(FirefoxSyncClient.isSafeHeaderToken("bad\r\nX-Injected: 1"))
+        XCTAssertFalse(FirefoxSyncClient.isSafeHeaderToken(""))
+
+        XCTAssertNil(FirefoxSyncClient.safeClockSkew(serverTimestampHeader: "NaN"))
+        XCTAssertNil(FirefoxSyncClient.safeClockSkew(serverTimestampHeader: "inf"))
+        XCTAssertNil(FirefoxSyncClient.safeClockSkew(serverTimestampHeader: "-inf"))
+        XCTAssertNil(FirefoxSyncClient.safeClockSkew(serverTimestampHeader: "0"))
+        XCTAssertNil(FirefoxSyncClient.safeClockSkew(serverTimestampHeader: "999999999999"))
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+        XCTAssertEqual(
+            FirefoxSyncClient.safeClockSkew(serverTimestampHeader: "1750000015.2", now: now),
+            15
+        )
+
+        let url = try XCTUnwrap(URL(string: "https://sync.example.com/storage/tabs"))
+        XCTAssertThrowsError(
+            try HawkAuth.authorizationHeader(method: "GET", url: url, id: "abc", key: "k", timestamp: 0, nonce: "n")
+        ) { error in
+            XCTAssertEqual(error as? HawkError, .invalidTimestamp)
+        }
+        XCTAssertThrowsError(
+            try HawkAuth.authorizationHeader(method: "GET", url: url, id: "ab\"c", key: "k", timestamp: 100, nonce: "n")
+        ) { error in
+            XCTAssertEqual(error as? HawkError, .invalidHeaderField)
+        }
+    }
+
+    func testSecretRedactionBidiStrippingAndCiphertextAlignment() throws {
+        let scoped = ScopedKey(scope: FxAScope.oldSync, k: "super-secret-ksync", kid: "123-abc")
+        XCTAssertFalse(String(describing: scoped).contains("super-secret-ksync"))
+        XCTAssertFalse(String(reflecting: scoped).contains("super-secret-ksync"))
+
+        let creds = FxAAccountCredentials(refreshToken: "super-secret-refresh", syncKey: scoped, email: "user@example.com")
+        XCTAssertFalse(String(describing: creds).contains("super-secret-refresh"))
+        XCTAssertFalse(String(describing: creds).contains("super-secret-ksync"))
+        XCTAssertFalse(String(reflecting: creds).contains("super-secret-refresh"))
+
+        let spoofed = "Docs \u{202E}gpj.exe\u{202C} "
+        XCTAssertEqual(TabsBSODecoder.sanitizeDisplayText(spoofed), "Docs gpj.exe")
+
+        let keyBundle = try SyncKeyBundle(
+            encryptionKey: Data(repeating: 0x11, count: 32),
+            hmacKey: Data(repeating: 0x22, count: 32)
+        )
+        let badCipherB64 = Data([0x01, 0x02, 0x03]).base64EncodedString()
+        let validMAC = HexEncoding.encodeLower(
+            Data(HMAC<SHA256>.authenticationCode(for: Data(badCipherB64.utf8), using: SymmetricKey(data: keyBundle.hmacKey)))
+        )
+        let ivB64 = Data(repeating: 0x33, count: 16).base64EncodedString()
+        XCTAssertThrowsError(
+            try keyBundle.decrypt(ciphertextBase64: badCipherB64, ivBase64: ivB64, hmacHex: validMAC)
+        ) { error in
+            XCTAssertEqual(error as? SyncCryptoError, .invalidCiphertextLength)
+        }
     }
 }

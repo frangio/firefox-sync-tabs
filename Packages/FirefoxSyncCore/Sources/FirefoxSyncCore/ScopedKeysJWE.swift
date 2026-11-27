@@ -4,6 +4,7 @@ import Foundation
 public enum JWEError: Error, LocalizedError, Equatable {
     case invalidCompactJWE
     case invalidHeader
+    case unsupportedCriticalHeaders
     case unsupportedAlgorithm(String)
     case unsupportedEncryption(String)
     case unexpectedEncryptedKey
@@ -11,14 +12,17 @@ public enum JWEError: Error, LocalizedError, Equatable {
     case unsupportedCurve(String)
     case invalidCoordinateLength
     case invalidBase64
+    case invalidIVLength
     case invalidAuthTag
     case decryptionFailed
     case invalidUTF8
+    case invalidScopedKey
 
     public var errorDescription: String? {
         switch self {
         case .invalidCompactJWE: return "Invalid compact JWE format."
         case .invalidHeader: return "Invalid JWE protected header."
+        case .unsupportedCriticalHeaders: return "Unsupported critical JWE headers."
         case .unsupportedAlgorithm(let alg): return "Unsupported JWE algorithm: \(alg)."
         case .unsupportedEncryption(let enc): return "Unsupported JWE encryption: \(enc)."
         case .unexpectedEncryptedKey: return "ECDH-ES JWE must have an empty encrypted key."
@@ -26,9 +30,11 @@ public enum JWEError: Error, LocalizedError, Equatable {
         case .unsupportedCurve(let crv): return "Unsupported elliptic curve: \(crv)."
         case .invalidCoordinateLength: return "Invalid P-256 coordinate length."
         case .invalidBase64: return "Invalid base64url segment in JWE."
+        case .invalidIVLength: return "Invalid AES-GCM IV length."
         case .invalidAuthTag: return "Invalid AES-GCM authentication tag length."
         case .decryptionFailed: return "Failed to decrypt scoped keys JWE."
         case .invalidUTF8: return "Decrypted JWE payload is not valid UTF-8."
+        case .invalidScopedKey: return "Invalid Sync scoped key payload."
         }
     }
 }
@@ -47,7 +53,7 @@ public struct ECPublicJWK: Codable, Equatable, Sendable {
     }
 }
 
-public struct ScopedKey: Codable, Equatable, Sendable {
+public struct ScopedKey: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public let kty: String
     public let scope: String
     public let k: String
@@ -59,6 +65,12 @@ public struct ScopedKey: Codable, Equatable, Sendable {
         self.k = k
         self.kid = kid
     }
+
+    public var description: String {
+        "ScopedKey(kty: \(kty), scope: \(scope), kid: \(kid), k: <redacted>)"
+    }
+
+    public var debugDescription: String { description }
 
     public func keyBytes() throws -> Data {
         guard let data = Base64URL.decode(k) else {
@@ -76,6 +88,7 @@ public struct ScopedKeysJWE: Sendable {
         let epk: ECPublicJWK?
         let apu: String?
         let apv: String?
+        let crit: [String]?
     }
 
     public static func publicJWK(from privateKey: P256.KeyAgreement.PrivateKey) throws -> ECPublicJWK {
@@ -104,6 +117,9 @@ public struct ScopedKeysJWE: Sendable {
         guard let headerData = Base64URL.decode(headerRaw),
               let header = try? JSONDecoder().decode(ProtectedHeader.self, from: headerData) else {
             throw JWEError.invalidHeader
+        }
+        if let crit = header.crit, !crit.isEmpty {
+            throw JWEError.unsupportedCriticalHeaders
         }
         guard header.alg == "ECDH-ES" else {
             throw JWEError.unsupportedAlgorithm(header.alg)
@@ -144,6 +160,9 @@ public struct ScopedKeysJWE: Sendable {
               let tagData = Base64URL.decode(parts[4]) else {
             throw JWEError.invalidBase64
         }
+        guard ivData.count == 12 else {
+            throw JWEError.invalidIVLength
+        }
         guard tagData.count == 16 else {
             throw JWEError.invalidAuthTag
         }
@@ -179,8 +198,9 @@ public struct ScopedKeysJWE: Sendable {
         apu: String,
         apv: String
     ) -> SymmetricKey {
-        // RFC 7518 Section 4.6.2 (Concat KDF with SHA-256, 1 round for 256-bit key).
-        // Matches mozilla/application-services jwcrypto/src/ec.rs.
+        // Concat KDF with SHA-256 (1 round for 256-bit key).
+        // Deliberately hashes `apu`/`apv` as UTF-8 strings (empty for FxA scoped keys) to match
+        // mozilla/application-services `components/support/jwcrypto/src/ec.rs`.
         let digest = sharedSecret.withUnsafeBytes { zBytes -> SHA256.Digest in
             var hasher = SHA256()
             hasher.update(data: bigEndianUInt32(1))

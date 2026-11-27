@@ -8,6 +8,7 @@ public enum SyncCryptoError: Error, LocalizedError, Equatable {
     case invalidHMACFormat
     case hmacMismatch
     case invalidIVLength
+    case invalidCiphertextLength
     case decryptionFailed(Int32)
     case invalidUTF8
     case recordIDMismatch(expected: String, actual: String)
@@ -25,8 +26,10 @@ public enum SyncCryptoError: Error, LocalizedError, Equatable {
             return "Sync payload HMAC verification failed."
         case .invalidIVLength:
             return "Invalid AES-CBC IV length."
-        case .decryptionFailed(let status):
-            return "AES-256-CBC decryption failed (CCCryptorStatus \(status))."
+        case .invalidCiphertextLength:
+            return "Invalid AES-CBC ciphertext length."
+        case .decryptionFailed:
+            return "Failed to decrypt Sync payload."
         case .invalidUTF8:
             return "Decrypted Sync payload is not valid UTF-8."
         case .recordIDMismatch(let expected, let actual):
@@ -84,19 +87,21 @@ public struct SyncKeyBundle: Equatable, Sendable {
             throw SyncCryptoError.invalidHMACFormat
         }
 
-        let computedMAC = Data(
-            HMAC<SHA256>.authenticationCode(
-                for: Data(ciphertextBase64.utf8),
-                using: SymmetricKey(data: hmacKey)
-            )
+        let isValid = HMAC<SHA256>.isValidAuthenticationCode(
+            expectedMAC,
+            authenticating: Data(ciphertextBase64.utf8),
+            using: SymmetricKey(data: hmacKey)
         )
-        guard ConstantTime.equal(computedMAC, expectedMAC) else {
+        guard isValid else {
             throw SyncCryptoError.hmacMismatch
         }
 
         guard let ciphertext = Data(base64Encoded: ciphertextBase64),
               let iv = Data(base64Encoded: ivBase64) else {
             throw SyncCryptoError.invalidBase64
+        }
+        guard !ciphertext.isEmpty, ciphertext.count.isMultiple(of: kCCBlockSizeAES128) else {
+            throw SyncCryptoError.invalidCiphertextLength
         }
         guard iv.count == kCCBlockSizeAES128 else {
             throw SyncCryptoError.invalidIVLength

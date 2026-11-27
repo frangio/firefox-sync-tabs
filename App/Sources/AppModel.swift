@@ -20,6 +20,7 @@ final class AppModel: ObservableObject {
     @Published var devices: [SyncedDeviceTabs] = []
     @Published var isLoadingTabs = false
     @Published var isCompletingSignIn = false
+    @Published var isSigningOut = false
     @Published var errorMessage: String?
     @Published var lastSyncedAt: Date?
     @Published var searchText = ""
@@ -30,8 +31,10 @@ final class AppModel: ObservableObject {
 
     private let client = FirefoxSyncClient()
     private let store = KeychainCredentialsStore()
+    private var sessionGeneration: UInt64 = 0
 
     init() {
+        store.clearStaleCredentialsOnFreshInstall()
         if ProcessInfo.processInfo.arguments.contains("--demo") {
             enableDemoData()
             return
@@ -40,6 +43,9 @@ final class AppModel: ObservableObject {
             credentials = try store.load()
         } catch {
             errorMessage = error.localizedDescription
+        }
+        Task {
+            await retryPendingRevocations()
         }
     }
 
@@ -82,27 +88,51 @@ final class AppModel: ObservableObject {
 
     func handleScannedPairingURL(_ url: URL) {
         isShowingQRScanner = false
-        guard url.host?.lowercased() == FxAConfig.firefoxIOS.contentServerURL.host?.lowercased() else {
-            errorMessage = "That QR code isn't a Mozilla Accounts pairing code (accounts.firefox.com)."
-            return
+        do {
+            _ = try FxAPendingOAuthFlow.parsePairingQR(url)
+            activeSignInMode = .pairing(url)
+        } catch {
+            errorMessage = error.localizedDescription
         }
-        activeSignInMode = .pairing(url)
     }
 
     func completeSignIn(code: String, state: String, pendingFlow: FxAPendingOAuthFlow) async {
         activeSignInMode = nil
+        sessionGeneration &+= 1
+        let generation = sessionGeneration
         isCompletingSignIn = true
         errorMessage = nil
-        defer { isCompletingSignIn = false }
+        defer {
+            if generation == sessionGeneration {
+                isCompletingSignIn = false
+            }
+        }
 
+        let previousRefreshToken = credentials?.refreshToken
         do {
             let creds = try await client.completeOAuthFlow(code: code, state: state, pendingFlow: pendingFlow)
-            try store.save(creds)
+            guard generation == sessionGeneration else {
+                // User cancelled or signed out while sign-in was completing; revoke the newly issued token.
+                await revokeOrQueue(creds.refreshToken)
+                return
+            }
+            do {
+                try store.save(creds)
+            } catch {
+                await revokeOrQueue(creds.refreshToken)
+                throw error
+            }
             isDemoMode = false
+            searchText = ""
             credentials = creds
+            if let previousRefreshToken, previousRefreshToken != creds.refreshToken {
+                await revokeOrQueue(previousRefreshToken)
+            }
             await refreshTabs()
         } catch {
-            errorMessage = error.localizedDescription
+            if generation == sessionGeneration {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -111,40 +141,74 @@ final class AppModel: ObservableObject {
             lastSyncedAt = Date()
             return
         }
+        await retryPendingRevocations()
         guard let credentials else { return }
+        let generation = sessionGeneration
         isLoadingTabs = true
         errorMessage = nil
-        defer { isLoadingTabs = false }
+        defer {
+            if generation == sessionGeneration {
+                isLoadingTabs = false
+            }
+        }
 
         do {
             let fetched = try await client.fetchSyncedTabs(credentials: credentials)
+            guard generation == sessionGeneration else { return }
             devices = fetched
             lastSyncedAt = Date()
             if selectedDeviceID == nil || !fetched.contains(where: { $0.id == selectedDeviceID }) {
                 selectedDeviceID = fetched.first?.id
             }
         } catch let error as FxAClientError where isUnauthorized(error) {
+            guard generation == sessionGeneration else { return }
+            sessionGeneration &+= 1
+            try? store.delete()
+            self.credentials = nil
+            devices = []
+            lastSyncedAt = nil
+            selectedDeviceID = nil
+            searchText = ""
             errorMessage = error.localizedDescription
         } catch {
+            guard generation == sessionGeneration else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     func signOut() async {
+        sessionGeneration &+= 1
+        isSigningOut = true
+        defer { isSigningOut = false }
+
         let tokenToRevoke = credentials?.refreshToken
-        store.delete()
+        var revocationWarning: String?
+        if let tokenToRevoke {
+            let revoked = await client.destroyRefreshToken(tokenToRevoke)
+            if !revoked {
+                enqueuePendingRevocation(tokenToRevoke)
+                revocationWarning = "Signed out on this device, but couldn't reach Mozilla to revoke the session. It will retry automatically next time you're online, or you can remove this device at accounts.firefox.com/settings."
+            }
+        }
+
+        var keychainError: String?
+        do {
+            try store.delete()
+        } catch {
+            keychainError = error.localizedDescription
+        }
+
         credentials = nil
         devices = []
         lastSyncedAt = nil
         selectedDeviceID = nil
+        searchText = ""
         isDemoMode = false
-        errorMessage = nil
-        if let tokenToRevoke {
-            await client.destroyRefreshToken(tokenToRevoke)
-        }
+        errorMessage = keychainError ?? revocationWarning
     }
 
     func enableDemoData() {
+        sessionGeneration &+= 1
         let now = Date()
         devices = [
             SyncedDeviceTabs(
@@ -156,7 +220,6 @@ final class AppModel: ObservableObject {
                         id: "1",
                         title: "Pairing Flow Architecture | Firefox Ecosystem Platform",
                         url: URL(string: "https://mozilla.github.io/ecosystem-platform/explanation/pairing-flow-architecture")!,
-                        urlHistory: ["https://mozilla.github.io/ecosystem-platform/explanation/pairing-flow-architecture"],
                         lastUsed: now.addingTimeInterval(-90),
                         isPinned: true,
                         tabGroupName: "Research"
@@ -165,14 +228,12 @@ final class AppModel: ObservableObject {
                         id: "2",
                         title: "SwiftUI NavigationSplitView Documentation",
                         url: URL(string: "https://developer.apple.com/documentation/swiftui/navigationsplitview")!,
-                        urlHistory: ["https://developer.apple.com/documentation/swiftui/navigationsplitview"],
                         lastUsed: now.addingTimeInterval(-420)
                     ),
                     SyncedTab(
                         id: "3",
                         title: "RFC 7518 — JSON Web Algorithms (JWA)",
                         url: URL(string: "https://datatracker.ietf.org/doc/html/rfc7518")!,
-                        urlHistory: ["https://datatracker.ietf.org/doc/html/rfc7518"],
                         lastUsed: now.addingTimeInterval(-1800),
                         tabGroupName: "Research"
                     ),
@@ -180,7 +241,6 @@ final class AppModel: ObservableObject {
                         id: "4",
                         title: "Hacker News",
                         url: URL(string: "https://news.ycombinator.com/")!,
-                        urlHistory: ["https://news.ycombinator.com/"],
                         lastUsed: now.addingTimeInterval(-3600)
                     ),
                 ]
@@ -194,14 +254,12 @@ final class AppModel: ObservableObject {
                         id: "5",
                         title: "Pull Requests · mozilla/application-services",
                         url: URL(string: "https://github.com/mozilla/application-services/pulls")!,
-                        urlHistory: ["https://github.com/mozilla/application-services/pulls"],
                         lastUsed: now.addingTimeInterval(-5500)
                     ),
                     SyncedTab(
                         id: "6",
                         title: "Local Development Environment Notes",
                         url: URL(string: "https://ampcode.com/docs/orbs")!,
-                        urlHistory: ["https://ampcode.com/docs/orbs"],
                         lastUsed: now.addingTimeInterval(-7200)
                     ),
                 ]
@@ -210,6 +268,34 @@ final class AppModel: ObservableObject {
         isDemoMode = true
         lastSyncedAt = now
         selectedDeviceID = devices.first?.id
+    }
+
+    private func revokeOrQueue(_ refreshToken: String) async {
+        let revoked = await client.destroyRefreshToken(refreshToken)
+        if !revoked {
+            enqueuePendingRevocation(refreshToken)
+        }
+    }
+
+    private func enqueuePendingRevocation(_ refreshToken: String) {
+        var existing = store.loadPendingRevocations()
+        if !existing.contains(refreshToken) {
+            existing.append(refreshToken)
+            try? store.savePendingRevocations(existing)
+        }
+    }
+
+    private func retryPendingRevocations() async {
+        let pending = store.loadPendingRevocations()
+        guard !pending.isEmpty else { return }
+        var remaining: [String] = []
+        for token in pending {
+            let revoked = await client.destroyRefreshToken(token)
+            if !revoked {
+                remaining.append(token)
+            }
+        }
+        try? store.savePendingRevocations(remaining)
     }
 
     private func isUnauthorized(_ error: FxAClientError) -> Bool {

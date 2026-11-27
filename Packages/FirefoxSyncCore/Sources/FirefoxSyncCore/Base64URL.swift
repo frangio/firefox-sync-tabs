@@ -56,14 +56,3 @@ public enum HexEncoding {
         }
     }
 }
-
-public enum ConstantTime {
-    public static func equal(_ lhs: Data, _ rhs: Data) -> Bool {
-        guard lhs.count == rhs.count else { return false }
-        var diff: UInt8 = 0
-        for (a, b) in zip(lhs, rhs) {
-            diff |= a ^ b
-        }
-        return diff == 0
-    }
-}

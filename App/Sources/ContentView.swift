@@ -121,6 +121,12 @@ struct ContentView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+            } else if let email = model.credentials?.email, !email.isEmpty {
+                Section {
+                    Label("Signed in as \(email)", systemImage: "person.crop.circle.badge.checkmark")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if devices.isEmpty {
@@ -204,6 +210,7 @@ struct ContentView: View {
                 } label: {
                     Label(model.isDemoMode ? "Exit Demo" : "Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
                 }
+                .disabled(model.isSigningOut)
             } label: {
                 Image(systemName: "person.crop.circle")
             }
@@ -347,7 +354,7 @@ private struct SignInLandingView: View {
                 Spacer()
 
                 VStack(spacing: 6) {
-                    Text("Read-only access to Sync tabs. Tokens and keys stay in this device's Keychain.")
+                    Text("This app only reads Sync tabs, but stored credentials grant full Mozilla Sync access in this device's Keychain.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
