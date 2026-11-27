@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var model: AppModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -45,10 +46,11 @@ struct ContentView: View {
                 }
             )
         }
-        .task {
-            if model.credentials != nil && model.devices.isEmpty {
-                await model.refreshTabs()
-            }
+        .onAppear {
+            model.handleScenePhaseChange(scenePhase)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            model.handleScenePhaseChange(newPhase)
         }
     }
 

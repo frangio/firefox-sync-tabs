@@ -1,6 +1,7 @@
 import FirefoxSyncCore
 import Foundation
 import SwiftUI
+import UIKit
 
 enum SignInMode: Identifiable {
     case email
@@ -32,6 +33,27 @@ final class AppModel: ObservableObject {
     private let client = FirefoxSyncClient()
     private let store = KeychainCredentialsStore()
     private var sessionGeneration: UInt64 = 0
+    private var lastTabsCollectionModified: Double?
+    private var isForegroundSyncActive = false
+    private var refreshInFlight = false
+    private var foregroundPollingTask: Task<Void, Never>?
+    private static let foregroundPollIntervalSeconds: UInt64 = 10
+
+    private static var currentLocalDeviceInfo: LocalDeviceInfo {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let modelLabel = isPad ? "iPad" : "iPhone"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let bundleID = Bundle.main.bundleIdentifier ?? "net.frangio.FirefoxSyncTabs"
+        return LocalDeviceInfo(
+            name: "Firefox Sync Tabs (\(modelLabel))",
+            type: isPad ? "tablet" : "mobile",
+            formFactor: isPad ? "tablet" : "phone",
+            os: "iOS",
+            appPackage: bundleID,
+            application: "Firefox Sync Tabs",
+            version: version
+        )
+    }
 
     init() {
         store.clearStaleCredentialsOnFreshInstall()
@@ -124,11 +146,15 @@ final class AppModel: ObservableObject {
             }
             isDemoMode = false
             searchText = ""
+            lastTabsCollectionModified = nil
             credentials = creds
             if let previousRefreshToken, previousRefreshToken != creds.refreshToken {
                 await revokeOrQueue(previousRefreshToken)
             }
-            await refreshTabs()
+            await refreshTabs(forceFullFetch: true)
+            if isForegroundSyncActive {
+                startForegroundPollingIfNeeded()
+            }
         } catch {
             if generation == sessionGeneration {
                 errorMessage = error.localizedDescription
@@ -136,53 +162,122 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func refreshTabs() async {
-        await FaviconLoader.shared.clearFailures()
+    func handleScenePhaseChange(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            isForegroundSyncActive = true
+            guard credentials != nil, !isDemoMode else { return }
+            startForegroundPollingIfNeeded()
+            Task {
+                await refreshTabs(forceFullFetch: devices.isEmpty, silent: !devices.isEmpty)
+            }
+        case .inactive, .background:
+            isForegroundSyncActive = false
+            stopForegroundPolling()
+        @unknown default:
+            isForegroundSyncActive = false
+            stopForegroundPolling()
+        }
+    }
+
+    private func startForegroundPollingIfNeeded() {
+        guard foregroundPollingTask == nil, credentials != nil, !isDemoMode else { return }
+        foregroundPollingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.foregroundPollIntervalSeconds * 1_000_000_000)
+                guard !Task.isCancelled, let self, self.isForegroundSyncActive else { break }
+                await self.refreshTabs(forceFullFetch: false, silent: true)
+            }
+        }
+    }
+
+    private func stopForegroundPolling() {
+        foregroundPollingTask?.cancel()
+        foregroundPollingTask = nil
+    }
+
+    func refreshTabs(forceFullFetch: Bool = true, silent: Bool = false) async {
+        if forceFullFetch {
+            await FaviconLoader.shared.clearFailures()
+        }
         if isDemoMode {
             lastSyncedAt = Date()
             return
         }
+        guard !refreshInFlight else { return }
         await retryPendingRevocations()
         guard let credentials else { return }
         let generation = sessionGeneration
-        isLoadingTabs = true
-        errorMessage = nil
+        refreshInFlight = true
+        if !silent {
+            isLoadingTabs = true
+            errorMessage = nil
+        }
         defer {
-            if generation == sessionGeneration {
+            refreshInFlight = false
+            if generation == sessionGeneration, !silent {
                 isLoadingTabs = false
             }
         }
 
         do {
-            let fetched = try await client.fetchSyncedTabs(credentials: credentials)
+            let result = try await client.fetchSyncedTabs(
+                credentials: credentials,
+                localDevice: Self.currentLocalDeviceInfo,
+                knownTabsCollectionModified: forceFullFetch ? nil : lastTabsCollectionModified,
+                forceFullFetch: forceFullFetch
+            )
             guard generation == sessionGeneration else { return }
-            devices = fetched
+            if let updated = result.updatedCredentials {
+                self.credentials = updated
+                try? store.save(updated)
+            }
+            if let tabsMod = result.tabsCollectionModified {
+                lastTabsCollectionModified = tabsMod
+            }
+            if !result.didSkipUnchanged {
+                devices = result.devices
+                if selectedDeviceID == nil || !result.devices.contains(where: { $0.id == selectedDeviceID }) {
+                    selectedDeviceID = result.devices.first?.id
+                }
+            }
             lastSyncedAt = Date()
-            if selectedDeviceID == nil || !fetched.contains(where: { $0.id == selectedDeviceID }) {
-                selectedDeviceID = fetched.first?.id
+            if silent {
+                errorMessage = nil
             }
         } catch let error as FxAClientError where isUnauthorized(error) {
             guard generation == sessionGeneration else { return }
             sessionGeneration &+= 1
+            stopForegroundPolling()
+            await client.clearCachedSession()
             try? store.delete()
             self.credentials = nil
             devices = []
             lastSyncedAt = nil
+            lastTabsCollectionModified = nil
             selectedDeviceID = nil
             searchText = ""
             errorMessage = error.localizedDescription
         } catch {
             guard generation == sessionGeneration else { return }
-            errorMessage = error.localizedDescription
+            if !silent || devices.isEmpty {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
     func signOut() async {
         sessionGeneration &+= 1
+        stopForegroundPolling()
         isSigningOut = true
         defer { isSigningOut = false }
 
-        let tokenToRevoke = credentials?.refreshToken
+        let currentCredentials = credentials
+        if let currentCredentials {
+            await client.deleteSyncClientRecord(credentials: currentCredentials)
+        }
+
+        let tokenToRevoke = currentCredentials?.refreshToken
         var revocationWarning: String?
         if let tokenToRevoke {
             let revoked = await client.destroyRefreshToken(tokenToRevoke)
@@ -202,6 +297,7 @@ final class AppModel: ObservableObject {
         credentials = nil
         devices = []
         lastSyncedAt = nil
+        lastTabsCollectionModified = nil
         selectedDeviceID = nil
         searchText = ""
         isDemoMode = false

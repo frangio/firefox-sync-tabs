@@ -413,4 +413,43 @@ final class FirefoxSyncCoreTests: XCTestCase {
         XCTAssertEqual(filtered[0].clientName, "MacBook Pro")
         XCTAssertEqual(filtered[1].clientName, "Firefox on Linux")
     }
+
+    func testSyncKeyBundleEncryptRoundTripAndClientRecordEncryption() throws {
+        let keyBundle = try SyncKeyBundle(
+            encryptionKey: Data(repeating: 0x42, count: 32),
+            hmacKey: Data(repeating: 0x24, count: 32)
+        )
+        let fixedIV = Data(0..<16)
+        let clientJSON = #"{"id":"AbCdEf0123_-","name":"Firefox Sync Tabs (iPhone)","type":"mobile","commands":[],"version":"1.0","protocols":["1.5"],"os":"iOS","appPackage":"net.frangio.FirefoxSyncTabs","application":"Firefox Sync Tabs","formfactor":"phone","fxaDeviceId":"deadbeef01234567"}"#
+        let encrypted = try keyBundle.encrypt(Data(clientJSON.utf8), iv: fixedIV)
+        let payloadJSON = String(data: try JSONEncoder().encode(encrypted), encoding: .utf8)!
+        let bso = SyncBSO(id: "AbCdEf0123_-", modified: 1_760_000_000, payload: payloadJSON)
+
+        let decoded = try TabsBSODecoder.decryptClientRecord(bso: bso, clientsKeyBundle: keyBundle)
+        XCTAssertEqual(decoded?.id, "AbCdEf0123_-")
+        XCTAssertEqual(decoded?.fxaDeviceID, "deadbeef01234567")
+        XCTAssertEqual(decoded?.name, "Firefox Sync Tabs (iPhone)")
+
+        // Tampering with ciphertext must fail HMAC before decryption.
+        XCTAssertThrowsError(
+            try keyBundle.decrypt(ciphertextBase64: "A" + String(encrypted.ciphertext.dropFirst()), ivBase64: encrypted.iv, hmacHex: encrypted.hmac)
+        ) { error in
+            XCTAssertEqual(error as? SyncCryptoError, .hmacMismatch)
+        }
+
+        // Backward-compatible decoding of Keychain credentials saved before device registration fields existed.
+        let legacyCredsJSON = #"{"refreshToken":"tok","syncKey":{"kty":"oct","scope":"https://identity.mozilla.com/apps/oldsync","k":"abc","kid":"1-x"},"email":"a@b.com"}"#
+        let legacyCreds = try JSONDecoder().decode(FxAAccountCredentials.self, from: Data(legacyCredsJSON.utf8))
+        XCTAssertNil(legacyCreds.fxaDeviceID)
+        XCTAssertNil(legacyCreds.syncClientID)
+        XCTAssertNil(legacyCreds.lastClientUploadAt)
+
+        // Sync record ID validation.
+        let generatedID = FirefoxSyncClient.randomSyncClientID()
+        XCTAssertEqual(generatedID.count, 12)
+        XCTAssertTrue(FirefoxSyncClient.isValidSyncRecordID(generatedID))
+        XCTAssertFalse(FirefoxSyncClient.isValidSyncRecordID("../tabs"))
+        XCTAssertFalse(FirefoxSyncClient.isValidSyncRecordID("a/b"))
+        XCTAssertFalse(FirefoxSyncClient.isValidSyncRecordID(""))
+    }
 }

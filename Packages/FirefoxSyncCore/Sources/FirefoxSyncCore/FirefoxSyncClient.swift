@@ -306,12 +306,42 @@ public struct FxAAccountCredentials: Codable, Equatable, Sendable, CustomStringC
     public let syncKey: ScopedKey
     public let email: String?
     public let displayName: String?
+    public let fxaDeviceID: String?
+    public let syncClientID: String?
+    public let lastClientUploadAt: Date?
 
-    public init(refreshToken: String, syncKey: ScopedKey, email: String? = nil, displayName: String? = nil) {
+    public init(
+        refreshToken: String,
+        syncKey: ScopedKey,
+        email: String? = nil,
+        displayName: String? = nil,
+        fxaDeviceID: String? = nil,
+        syncClientID: String? = nil,
+        lastClientUploadAt: Date? = nil
+    ) {
         self.refreshToken = refreshToken
         self.syncKey = syncKey
         self.email = email
         self.displayName = displayName
+        self.fxaDeviceID = fxaDeviceID
+        self.syncClientID = syncClientID
+        self.lastClientUploadAt = lastClientUploadAt
+    }
+
+    public func updatingDeviceRegistration(
+        fxaDeviceID: String?,
+        syncClientID: String?,
+        lastClientUploadAt: Date?
+    ) -> FxAAccountCredentials {
+        FxAAccountCredentials(
+            refreshToken: refreshToken,
+            syncKey: syncKey,
+            email: email,
+            displayName: displayName,
+            fxaDeviceID: fxaDeviceID,
+            syncClientID: syncClientID,
+            lastClientUploadAt: lastClientUploadAt
+        )
     }
 
     public var description: String {
@@ -381,10 +411,20 @@ public actor FirefoxSyncClient {
     private static let maxTabsResponseBytes = 8 * 1024 * 1024
     private static let minValidServerTimestamp: Double = 1_577_836_800 // 2020-01-01
     private static let maxValidServerTimestamp: Double = 4_102_444_800 // 2100-01-01
+    private static let clientRecordTTLSeconds = 15_552_000 // 180 days, matches Firefox CLIENTS_TTL
+    private static let clientRecordRefreshIntervalSeconds: TimeInterval = 604_800 // 7 days
+
+    private struct CachedStorageSession {
+        let refreshTokenHash: Data
+        let token: TokenserverResponse
+        let expiresAt: Date
+        let cryptoKeys: CryptoKeysPayload
+    }
 
     private let config: FxAConfig
     private let session: URLSession
     private var clockSkewSeconds: Int64 = 0
+    private var cachedStorage: CachedStorageSession?
 
     public init(config: FxAConfig = .firefoxIOS, session: URLSession? = nil) {
         self.config = config
@@ -459,41 +499,60 @@ public actor FirefoxSyncClient {
         }
     }
 
-    public func fetchSyncedTabs(credentials: FxAAccountCredentials) async throws -> [SyncedDeviceTabs] {
+    public func fetchSyncedTabs(
+        credentials: FxAAccountCredentials,
+        localDevice: LocalDeviceInfo? = nil,
+        knownTabsCollectionModified: Double? = nil,
+        forceFullFetch: Bool = true
+    ) async throws -> SyncedTabsFetchResult {
+        let storageSession = try await activeStorageSession(credentials: credentials)
+        let tokenServerResponse = storageSession.token
+        let cryptoKeys = storageSession.cryptoKeys
+
+        // Register a minimal FxA device + Sync `clients` record (and refresh it weekly) so
+        // Firefox Desktop sees `numClients > 1` and enables its 5-second tab quick-write.
+        var workingCredentials = credentials
+        var updatedCredentials: FxAAccountCredentials?
+        if let localDevice {
+            if let refreshed = await ensureClientRegistered(
+                credentials: workingCredentials,
+                localDevice: localDevice,
+                apiEndpoint: tokenServerResponse.apiEndpoint,
+                token: tokenServerResponse,
+                cryptoKeys: cryptoKeys
+            ) {
+                workingCredentials = refreshed
+                updatedCredentials = refreshed
+            }
+        }
+
+        let collections = try? await fetchInfoCollections(
+            apiEndpoint: tokenServerResponse.apiEndpoint,
+            token: tokenServerResponse
+        )
+        let currentTabsModified = collections?["tabs"]
+        if !forceFullFetch,
+           let knownTabsCollectionModified,
+           let currentTabsModified,
+           currentTabsModified <= knownTabsCollectionModified {
+            return SyncedTabsFetchResult(
+                devices: [],
+                updatedCredentials: updatedCredentials,
+                tabsCollectionModified: currentTabsModified,
+                didSkipUnchanged: true
+            )
+        }
+
         async let activeFxADevicesTask = fetchActiveFxADevices(refreshToken: credentials.refreshToken)
 
-        let accessToken = try await mintAccessToken(
-            refreshToken: credentials.refreshToken,
-            scope: FxAScope.oldSync,
-            ttl: 300
-        )
-
-        let tokenServerResponse = try await fetchTokenserverToken(
-            accessToken: accessToken,
-            keyID: credentials.syncKey.kid
-        )
-
-        let rootKeyBundle = try SyncKeyBundle(kSyncBase64URL: credentials.syncKey.k)
-
-        let cryptoKeysURL = try Self.validatedStorageURL(
-            apiEndpoint: tokenServerResponse.apiEndpoint,
-            path: "storage/crypto/keys"
-        )
-        let cryptoKeysData = try await hawkGET(
-            url: cryptoKeysURL,
-            token: tokenServerResponse,
-            maxBytes: Self.maxControlResponseBytes
-        )
-        let cryptoKeysBSO = try JSONDecoder().decode(SyncBSO.self, from: cryptoKeysData)
-        let cryptoKeys = try TabsBSODecoder.decryptCryptoKeys(bso: cryptoKeysBSO, rootKeyBundle: rootKeyBundle)
         let tabsKeyBundle = try cryptoKeys.keyBundle(for: "tabs")
-
         let tabsURL = try Self.validatedStorageURL(
             apiEndpoint: tokenServerResponse.apiEndpoint,
             path: "storage/tabs",
             queryItems: [URLQueryItem(name: "full", value: "1")]
         )
-        let tabsData = try await hawkGET(
+        let tabsData = try await hawkRequest(
+            method: "GET",
             url: tabsURL,
             token: tokenServerResponse,
             maxBytes: Self.maxTabsResponseBytes
@@ -529,15 +588,48 @@ public actor FirefoxSyncClient {
             cryptoKeys: cryptoKeys
         )
 
-        return ActiveDeviceFilter.filter(
+        let filtered = ActiveDeviceFilter.filter(
             devices: devices,
             fxaDevices: activeFxADevices,
             syncClients: syncClients
+        )
+        return SyncedTabsFetchResult(
+            devices: filtered,
+            updatedCredentials: updatedCredentials,
+            tabsCollectionModified: currentTabsModified,
+            didSkipUnchanged: false
+        )
+    }
+
+    public func clearCachedSession() {
+        cachedStorage = nil
+    }
+
+    /// Best-effort cleanup of this device's `storage/clients/<id>` record on sign-out
+    /// before revoking the OAuth refresh token.
+    public func deleteSyncClientRecord(credentials: FxAAccountCredentials) async {
+        guard let syncClientID = credentials.syncClientID,
+              Self.isValidSyncRecordID(syncClientID) else {
+            return
+        }
+        guard let storageSession = try? await activeStorageSession(credentials: credentials),
+              let url = try? Self.validatedStorageURL(
+                  apiEndpoint: storageSession.token.apiEndpoint,
+                  path: "storage/clients/\(syncClientID)"
+              ) else {
+            return
+        }
+        _ = try? await hawkRequest(
+            method: "DELETE",
+            url: url,
+            token: storageSession.token,
+            maxBytes: Self.maxControlResponseBytes
         )
     }
 
     /// Revokes the OAuth refresh token on Mozilla's servers. Returns `true` if revocation succeeded.
     public func destroyRefreshToken(_ refreshToken: String) async -> Bool {
+        cachedStorage = nil
         let url = config.oauthServerURL.appendingPathComponent("v1/destroy")
         let body: [String: Any] = ["refresh_token": refreshToken]
         do {
@@ -592,9 +684,210 @@ public actor FirefoxSyncClient {
         return Int64(serverSeconds.rounded()) - Int64(now.timeIntervalSince1970)
     }
 
+    public static func isValidSyncRecordID(_ value: String) -> Bool {
+        guard (1...64).contains(value.count) else { return false }
+        return value.unicodeScalars.allSatisfy { scalar in
+            (scalar >= "A" && scalar <= "Z") ||
+            (scalar >= "a" && scalar <= "z") ||
+            (scalar >= "0" && scalar <= "9") ||
+            scalar == "-" || scalar == "_"
+        }
+    }
+
+    public static func randomSyncClientID() -> String {
+        var bytes = [UInt8](repeating: 0, count: 9) // 9 bytes -> 12 base64url chars (standard Sync GUID)
+        for i in bytes.indices {
+            bytes[i] = UInt8.random(in: 0...255)
+        }
+        return Base64URL.encode(Data(bytes))
+    }
+
     // MARK: - Private HTTP Helpers
 
     private static let idleDeviceCutoffDays: Double = 21
+
+    private func activeStorageSession(credentials: FxAAccountCredentials) async throws -> CachedStorageSession {
+        let tokenHash = Data(SHA256.hash(data: Data(credentials.refreshToken.utf8)))
+        if let cached = cachedStorage,
+           cached.refreshTokenHash == tokenHash,
+           cached.expiresAt > Date().addingTimeInterval(30) {
+            return cached
+        }
+
+        let accessToken = try await mintAccessToken(
+            refreshToken: credentials.refreshToken,
+            scope: FxAScope.oldSync,
+            ttl: 300
+        )
+        let tokenServerResponse = try await fetchTokenserverToken(
+            accessToken: accessToken,
+            keyID: credentials.syncKey.kid
+        )
+        let rootKeyBundle = try SyncKeyBundle(kSyncBase64URL: credentials.syncKey.k)
+        let cryptoKeysURL = try Self.validatedStorageURL(
+            apiEndpoint: tokenServerResponse.apiEndpoint,
+            path: "storage/crypto/keys"
+        )
+        let cryptoKeysData = try await hawkRequest(
+            method: "GET",
+            url: cryptoKeysURL,
+            token: tokenServerResponse,
+            maxBytes: Self.maxControlResponseBytes
+        )
+        let cryptoKeysBSO = try JSONDecoder().decode(SyncBSO.self, from: cryptoKeysData)
+        let cryptoKeys = try TabsBSODecoder.decryptCryptoKeys(bso: cryptoKeysBSO, rootKeyBundle: rootKeyBundle)
+
+        let ttl = max(60, min(tokenServerResponse.duration, 3600))
+        let session = CachedStorageSession(
+            refreshTokenHash: tokenHash,
+            token: tokenServerResponse,
+            expiresAt: Date().addingTimeInterval(TimeInterval(ttl)),
+            cryptoKeys: cryptoKeys
+        )
+        cachedStorage = session
+        return session
+    }
+
+    private func ensureClientRegistered(
+        credentials: FxAAccountCredentials,
+        localDevice: LocalDeviceInfo,
+        apiEndpoint: String,
+        token: TokenserverResponse,
+        cryptoKeys: CryptoKeysPayload
+    ) async -> FxAAccountCredentials? {
+        let now = Date()
+        let needsUpload: Bool
+        if credentials.fxaDeviceID == nil || credentials.syncClientID == nil {
+            needsUpload = true
+        } else if let lastUpload = credentials.lastClientUploadAt {
+            needsUpload = now.timeIntervalSince(lastUpload) >= Self.clientRecordRefreshIntervalSeconds
+        } else {
+            needsUpload = true
+        }
+        guard needsUpload else { return nil }
+
+        do {
+            let fxaDeviceID = try await registerFxADevice(
+                refreshToken: credentials.refreshToken,
+                existingDeviceID: credentials.fxaDeviceID,
+                localDevice: localDevice
+            )
+            let syncClientID = credentials.syncClientID ?? Self.randomSyncClientID()
+            guard Self.isValidSyncRecordID(syncClientID) else {
+                return nil
+            }
+            try await putSyncClientRecord(
+                syncClientID: syncClientID,
+                fxaDeviceID: fxaDeviceID,
+                localDevice: localDevice,
+                apiEndpoint: apiEndpoint,
+                token: token,
+                cryptoKeys: cryptoKeys
+            )
+            return credentials.updatingDeviceRegistration(
+                fxaDeviceID: fxaDeviceID,
+                syncClientID: syncClientID,
+                lastClientUploadAt: now
+            )
+        } catch {
+            // Never block tab fetching if device registration fails transiently.
+            return nil
+        }
+    }
+
+    private func registerFxADevice(
+        refreshToken: String,
+        existingDeviceID: String?,
+        localDevice: LocalDeviceInfo
+    ) async throws -> String {
+        let url = config.authServerURL.appendingPathComponent("v1/account/device")
+        var body: [String: Any] = [
+            "name": localDevice.name,
+            "type": localDevice.type,
+        ]
+        if let existingDeviceID, !existingDeviceID.isEmpty {
+            body["id"] = existingDeviceID
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(refreshToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await performRequest(request, maxBytes: Self.maxControlResponseBytes)
+        try validateHTTP(response: response, data: data)
+        let decoded = try JSONDecoder().decode(RegisterDeviceResponse.self, from: data)
+        guard !decoded.id.isEmpty else {
+            throw FxAClientError.invalidResponse
+        }
+        return decoded.id
+    }
+
+    private func putSyncClientRecord(
+        syncClientID: String,
+        fxaDeviceID: String,
+        localDevice: LocalDeviceInfo,
+        apiEndpoint: String,
+        token: TokenserverResponse,
+        cryptoKeys: CryptoKeysPayload
+    ) async throws {
+        let clientsKeyBundle = try cryptoKeys.keyBundle(for: "clients")
+        let outgoingRecord = OutgoingClientRecord(
+            id: syncClientID,
+            name: localDevice.name,
+            type: localDevice.type,
+            commands: [],
+            version: localDevice.version,
+            protocols: ["1.5"],
+            os: localDevice.os,
+            appPackage: localDevice.appPackage,
+            application: localDevice.application,
+            formfactor: localDevice.formFactor,
+            fxaDeviceId: fxaDeviceID
+        )
+        let plaintext = try JSONEncoder().encode(outgoingRecord)
+        let encrypted = try clientsKeyBundle.encrypt(plaintext)
+        let encryptedPayloadData = try JSONEncoder().encode(encrypted)
+        guard let encryptedPayloadString = String(data: encryptedPayloadData, encoding: .utf8) else {
+            throw SyncCryptoError.invalidUTF8
+        }
+        let bso = OutgoingSyncBSO(
+            id: syncClientID,
+            payload: encryptedPayloadString,
+            ttl: Self.clientRecordTTLSeconds
+        )
+        let bsoBody = try JSONEncoder().encode(bso)
+        let url = try Self.validatedStorageURL(
+            apiEndpoint: apiEndpoint,
+            path: "storage/clients/\(syncClientID)"
+        )
+        _ = try await hawkRequest(
+            method: "PUT",
+            url: url,
+            token: token,
+            body: bsoBody,
+            contentType: "application/json",
+            maxBytes: Self.maxControlResponseBytes
+        )
+    }
+
+    private func fetchInfoCollections(
+        apiEndpoint: String,
+        token: TokenserverResponse
+    ) async throws -> [String: Double] {
+        let url = try Self.validatedStorageURL(
+            apiEndpoint: apiEndpoint,
+            path: "info/collections"
+        )
+        let data = try await hawkRequest(
+            method: "GET",
+            url: url,
+            token: token,
+            maxBytes: Self.maxControlResponseBytes
+        )
+        return try JSONDecoder().decode([String: Double].self, from: data)
+    }
 
     private func fetchActiveFxADevices(refreshToken: String) async throws -> [FxADeviceRecord] {
         var components = URLComponents(
@@ -633,7 +926,8 @@ public actor FirefoxSyncClient {
         )
         let clientsData: Data
         do {
-            clientsData = try await hawkGET(
+            clientsData = try await hawkRequest(
+                method: "GET",
                 url: clientsURL,
                 token: token,
                 maxBytes: Self.maxControlResponseBytes
@@ -704,15 +998,18 @@ public actor FirefoxSyncClient {
         return try JSONDecoder().decode(TokenserverResponse.self, from: data)
     }
 
-    private func hawkGET(
+    private func hawkRequest(
+        method: String,
         url: URL,
         token: TokenserverResponse,
+        body: Data? = nil,
+        contentType: String? = nil,
         maxBytes: Int,
         allowRetry: Bool = true
     ) async throws -> Data {
         let ts = max(Int64(1), Int64(Date().timeIntervalSince1970) + clockSkewSeconds)
         let authHeader = try HawkAuth.authorizationHeader(
-            method: "GET",
+            method: method,
             url: url,
             id: token.id,
             key: token.key,
@@ -720,18 +1017,35 @@ public actor FirefoxSyncClient {
             nonce: HawkAuth.randomNonce()
         )
         var request = URLRequest(url: url)
-        request.httpMethod = "GET"
+        request.httpMethod = method
         request.setValue(authHeader, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let contentType {
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        }
+        if let body {
+            request.httpBody = body
+        }
 
         let (data, response) = try await performRequest(request, maxBytes: maxBytes)
         guard let http = response as? HTTPURLResponse else {
             throw FxAClientError.invalidResponse
         }
-        if http.statusCode == 401, allowRetry,
-           let skew = Self.safeClockSkew(serverTimestampHeader: http.value(forHTTPHeaderField: "X-Weave-Timestamp")) {
-            clockSkewSeconds = skew
-            return try await hawkGET(url: url, token: token, maxBytes: maxBytes, allowRetry: false)
+        if http.statusCode == 401 {
+            if allowRetry,
+               let skew = Self.safeClockSkew(serverTimestampHeader: http.value(forHTTPHeaderField: "X-Weave-Timestamp")) {
+                clockSkewSeconds = skew
+                return try await hawkRequest(
+                    method: method,
+                    url: url,
+                    token: token,
+                    body: body,
+                    contentType: contentType,
+                    maxBytes: maxBytes,
+                    allowRetry: false
+                )
+            }
+            cachedStorage = nil
         }
         try validateHTTP(response: response, data: data)
         return data
@@ -820,4 +1134,8 @@ private struct ProfileResponse: Decodable {
     let uid: String
     let email: String
     let displayName: String?
+}
+
+private struct RegisterDeviceResponse: Decodable {
+    let id: String
 }

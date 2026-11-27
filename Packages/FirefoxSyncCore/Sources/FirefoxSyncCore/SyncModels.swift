@@ -12,10 +12,16 @@ public struct SyncBSO: Decodable, Sendable {
     }
 }
 
-public struct EncryptedBSOPayload: Decodable, Sendable {
+public struct EncryptedBSOPayload: Codable, Equatable, Sendable {
     public let ciphertext: String
     public let iv: String
     public let hmac: String
+
+    public init(ciphertext: String, iv: String, hmac: String) {
+        self.ciphertext = ciphertext
+        self.iv = iv
+        self.hmac = hmac
+    }
 
     enum CodingKeys: String, CodingKey {
         case ciphertext
@@ -121,6 +127,73 @@ public struct SyncClientRecord: Equatable, Sendable {
         self.name = name
         self.modifiedAt = modifiedAt
     }
+}
+
+public struct LocalDeviceInfo: Equatable, Sendable {
+    public let name: String
+    public let type: String
+    public let formFactor: String
+    public let os: String
+    public let appPackage: String
+    public let application: String
+    public let version: String
+
+    public init(
+        name: String,
+        type: String,
+        formFactor: String,
+        os: String = "iOS",
+        appPackage: String = "net.frangio.FirefoxSyncTabs",
+        application: String = "Firefox Sync Tabs",
+        version: String = "1.0"
+    ) {
+        self.name = name
+        self.type = type
+        self.formFactor = formFactor
+        self.os = os
+        self.appPackage = appPackage
+        self.application = application
+        self.version = version
+    }
+}
+
+public struct SyncedTabsFetchResult: Equatable, Sendable {
+    public let devices: [SyncedDeviceTabs]
+    public let updatedCredentials: FxAAccountCredentials?
+    public let tabsCollectionModified: Double?
+    public let didSkipUnchanged: Bool
+
+    public init(
+        devices: [SyncedDeviceTabs],
+        updatedCredentials: FxAAccountCredentials? = nil,
+        tabsCollectionModified: Double? = nil,
+        didSkipUnchanged: Bool = false
+    ) {
+        self.devices = devices
+        self.updatedCredentials = updatedCredentials
+        self.tabsCollectionModified = tabsCollectionModified
+        self.didSkipUnchanged = didSkipUnchanged
+    }
+}
+
+struct OutgoingClientRecord: Encodable {
+    let id: String
+    let name: String
+    let type: String
+    let commands: [String]
+    let version: String
+    let protocols: [String]
+    let os: String
+    let appPackage: String
+    let application: String
+    let formfactor: String
+    let fxaDeviceId: String
+}
+
+struct OutgoingSyncBSO: Encodable {
+    let id: String
+    let payload: String
+    let ttl: Int
 }
 
 struct RawClientRecord: Decodable {
