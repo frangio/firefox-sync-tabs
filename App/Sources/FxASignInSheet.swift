@@ -223,20 +223,14 @@ private struct FxAWebView: UIViewRepresentable {
                 return
             }
 
-            guard let body = message.body as? [String: Any],
-                  let detail = body["detail"] as? [String: Any],
-                  detail["id"] as? String == "account_updates",
-                  let msg = detail["message"] as? [String: Any],
-                  let command = msg["command"] as? String else {
+            guard let webChannelMessage = FxAWebChannelMessage.parse(scriptMessageBody: message.body) else {
                 return
             }
 
-            let messageID = parseMessageID(msg["messageId"])
             let senderFrame = message.frameInfo
 
-            switch command {
-            case "fxaccounts:fxa_status":
-                guard let messageID else { return }
+            switch webChannelMessage {
+            case .fxaStatus(let messageID):
                 let payload: [String: Any] = [
                     "capabilities": [
                         "choose_what_to_sync": false,
@@ -244,20 +238,18 @@ private struct FxAWebView: UIViewRepresentable {
                         "engines": ["tabs"],
                     ]
                 ]
-                sendReply(to: webView, in: senderFrame, messageID: messageID, command: command, data: payload)
+                sendReply(to: webView, in: senderFrame, messageID: messageID, command: "fxaccounts:fxa_status", data: payload)
 
-            case "fxaccounts:can_link_account":
-                guard let messageID else { return }
-                sendReply(to: webView, in: senderFrame, messageID: messageID, command: command, data: ["ok": true])
+            case .canLinkAccount(let messageID):
+                sendReply(to: webView, in: senderFrame, messageID: messageID, command: "fxaccounts:can_link_account", data: ["ok": true])
 
-            case "fxaccounts:pair_oauth_start":
-                guard let messageID else { return }
+            case .pairOAuthStart(let messageID):
                 if isPairingV2, let flow = pendingFlow {
                     sendReply(
                         to: webView,
                         in: senderFrame,
                         messageID: messageID,
-                        command: command,
+                        command: "fxaccounts:pair_oauth_start",
                         data: flow.pairingStartParameters
                     )
                 } else {
@@ -265,32 +257,18 @@ private struct FxAWebView: UIViewRepresentable {
                         to: webView,
                         in: senderFrame,
                         messageID: messageID,
-                        command: command,
+                        command: "fxaccounts:pair_oauth_start",
                         data: ["error": ["message": "Pairing OAuth flow is not active."]]
                     )
                 }
 
-            case "fxaccounts:oauth_login":
-                guard !completed,
-                      let data = msg["data"] as? [String: Any],
-                      let code = data["code"] as? String,
-                      let state = data["state"] as? String,
-                      let flow = pendingFlow else {
+            case .oauthLogin(let code, let state):
+                guard !completed, let flow = pendingFlow else {
                     return
                 }
                 completed = true
                 onComplete(code, state, flow)
-
-            default:
-                // Ignore unknown commands rather than echoing untrusted command names back into JS.
-                break
             }
-        }
-
-        private func parseMessageID(_ value: Any?) -> Int? {
-            if let intValue = value as? Int { return intValue }
-            if let stringValue = value as? String { return Int(stringValue) }
-            return nil
         }
 
         private func sendReply(

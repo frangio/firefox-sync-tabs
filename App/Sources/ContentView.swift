@@ -21,6 +21,7 @@ struct ContentView: View {
             FxASignInSheet(
                 mode: mode,
                 onComplete: { code, state, pendingFlow in
+                    model.activeSignInMode = nil
                     Task {
                         await model.completeSignIn(code: code, state: state, pendingFlow: pendingFlow)
                     }

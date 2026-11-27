@@ -234,6 +234,69 @@ public struct FxAPendingOAuthFlow: Sendable {
     }
 }
 
+public enum FxAWebChannelMessage: Equatable, Sendable {
+    case fxaStatus(messageID: Int)
+    case canLinkAccount(messageID: Int)
+    case pairOAuthStart(messageID: Int)
+    case oauthLogin(code: String, state: String)
+
+    private static let maxSerializedDetailBytes = 64 * 1024
+
+    /// Parses a `WebChannelMessageToChrome` payload forwarded from `WKScriptMessage.body`.
+    /// Mozilla Accounts sends `detail` as a JS object when `navigator.userAgent` includes `fxios`,
+    /// and as a JSON-encoded string otherwise (including default `WKWebView` user agents).
+    public static func parse(scriptMessageBody body: Any) -> FxAWebChannelMessage? {
+        guard let envelope = body as? [String: Any],
+              let detail = parseDetail(envelope["detail"]),
+              detail["id"] as? String == "account_updates",
+              let msg = detail["message"] as? [String: Any],
+              let command = msg["command"] as? String else {
+            return nil
+        }
+
+        switch command {
+        case "fxaccounts:fxa_status":
+            guard let messageID = parseMessageID(msg["messageId"]) else { return nil }
+            return .fxaStatus(messageID: messageID)
+        case "fxaccounts:can_link_account":
+            guard let messageID = parseMessageID(msg["messageId"]) else { return nil }
+            return .canLinkAccount(messageID: messageID)
+        case "fxaccounts:pair_oauth_start":
+            guard let messageID = parseMessageID(msg["messageId"]) else { return nil }
+            return .pairOAuthStart(messageID: messageID)
+        case "fxaccounts:oauth_login":
+            guard let data = msg["data"] as? [String: Any],
+                  let code = data["code"] as? String, !code.isEmpty,
+                  let state = data["state"] as? String, !state.isEmpty else {
+                return nil
+            }
+            return .oauthLogin(code: code, state: state)
+        default:
+            return nil
+        }
+    }
+
+    private static func parseDetail(_ rawDetail: Any?) -> [String: Any]? {
+        if let dict = rawDetail as? [String: Any] {
+            return dict
+        }
+        if let jsonString = rawDetail as? String,
+           jsonString.utf8.count <= maxSerializedDetailBytes,
+           let data = jsonString.data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            return parsed
+        }
+        return nil
+    }
+
+    private static func parseMessageID(_ value: Any?) -> Int? {
+        if value is Bool { return nil }
+        if let intValue = value as? Int { return intValue }
+        if let stringValue = value as? String { return Int(stringValue) }
+        return nil
+    }
+}
+
 public struct FxAAccountCredentials: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public let refreshToken: String
     public let syncKey: ScopedKey

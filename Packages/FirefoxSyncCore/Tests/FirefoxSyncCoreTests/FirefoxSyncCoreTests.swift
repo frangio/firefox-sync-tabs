@@ -303,4 +303,47 @@ final class FirefoxSyncCoreTests: XCTestCase {
             XCTAssertEqual(error as? SyncCryptoError, .invalidCiphertextLength)
         }
     }
+
+    func testWebChannelMessageParsingObjectAndJSONString() {
+        // String-serialized detail (default WKWebView UA without "fxios").
+        let oauthLoginJSON = #"{"id":"account_updates","message":{"command":"fxaccounts:oauth_login","data":{"code":"0123456789abcdef","state":"state-xyz","action":"pairing","redirect":"urn:ietf:wg:oauth:2.0:oob:oauth-redirect-webchannel"},"messageId":"17957250000001"}}"#
+        let parsedStringLogin = FxAWebChannelMessage.parse(scriptMessageBody: [
+            "type": "WebChannelMessageToChrome",
+            "detail": oauthLoginJSON,
+        ])
+        XCTAssertEqual(parsedStringLogin, .oauthLogin(code: "0123456789abcdef", state: "state-xyz"))
+
+        let statusJSON = #"{"id":"account_updates","message":{"command":"fxaccounts:fxa_status","data":{"isPairing":true},"messageId":"17957250000002"}}"#
+        XCTAssertEqual(
+            FxAWebChannelMessage.parse(scriptMessageBody: ["detail": statusJSON]),
+            .fxaStatus(messageID: 17_957_250_000_002)
+        )
+
+        // Object detail (FxiOS UA).
+        let objectBody: [String: Any] = [
+            "type": "WebChannelMessageToChrome",
+            "detail": [
+                "id": "account_updates",
+                "message": [
+                    "command": "fxaccounts:pair_oauth_start",
+                    "messageId": 42,
+                    "data": [:],
+                ],
+            ],
+        ]
+        XCTAssertEqual(FxAWebChannelMessage.parse(scriptMessageBody: objectBody), .pairOAuthStart(messageID: 42))
+
+        // Reject wrong channel ID, missing fields, boolean messageId, malformed JSON, and oversized detail.
+        let wrongChannelJSON = #"{"id":"other_channel","message":{"command":"fxaccounts:oauth_login","data":{"code":"abc","state":"def"}}}"#
+        XCTAssertNil(FxAWebChannelMessage.parse(scriptMessageBody: ["detail": wrongChannelJSON]))
+
+        let missingStateJSON = #"{"id":"account_updates","message":{"command":"fxaccounts:oauth_login","data":{"code":"abc","state":""}}}"#
+        XCTAssertNil(FxAWebChannelMessage.parse(scriptMessageBody: ["detail": missingStateJSON]))
+
+        let boolIDJSON = #"{"id":"account_updates","message":{"command":"fxaccounts:fxa_status","messageId":true}}"#
+        XCTAssertNil(FxAWebChannelMessage.parse(scriptMessageBody: ["detail": boolIDJSON]))
+
+        XCTAssertNil(FxAWebChannelMessage.parse(scriptMessageBody: ["detail": "{not-json"]))
+        XCTAssertNil(FxAWebChannelMessage.parse(scriptMessageBody: ["detail": String(repeating: "a", count: 70_000)]))
+    }
 }
