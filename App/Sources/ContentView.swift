@@ -209,26 +209,27 @@ private struct TabRowView: View {
     let tab: SyncedTab
     @Environment(\.openURL) private var openURL
 
-    private var titleText: Text {
-        if tab.isPinned {
-            return Text(Image(systemName: "pin.fill"))
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                + Text(" \(tab.displayTitle)")
-        }
-        return Text(tab.displayTitle)
-    }
-
     var body: some View {
         Button {
             openURL(tab.url)
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 FaviconView(iconURL: tab.iconURL, pageURL: tab.url)
+                    .overlay(alignment: .bottomTrailing) {
+                        if tab.isPinned {
+                            Image(systemName: "pin.circle.fill")
+                                .font(.system(size: 13))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .orange)
+                                .background(Circle().fill(Color(.secondarySystemGroupedBackground)).padding(-1.5))
+                                .offset(x: 4, y: 4)
+                                .accessibilityLabel("Pinned")
+                        }
+                    }
                     .padding(.top, 2)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    titleText
+                    Text(tab.displayTitle)
                         .font(.body)
                         .foregroundStyle(.primary)
                         .lineLimit(2)
