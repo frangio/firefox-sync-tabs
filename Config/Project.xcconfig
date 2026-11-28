@@ -1,0 +1,8 @@
+// Project-wide build settings.
+//
+// Settings that differ per developer go in Local.xcconfig next to this file, which git ignores.
+// To sign with your own team, create it with one line:
+//
+//     DEVELOPMENT_TEAM = YOURTEAMID
+
+#include? "Local.xcconfig"

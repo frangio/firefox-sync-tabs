@@ -23,6 +23,7 @@ Read-only iPhone and iPad SwiftUI app that fetches your open Firefox desktop tab
 
 1. Open `FirefoxSyncTabs.xcodeproj` in Xcode on your MacBook.
 2. Select the `FirefoxSyncTabs` target → **Signing & Capabilities** → pick your Apple ID under **Team**, and change the **Bundle Identifier** to something unique (for example `com.yourname.FirefoxSyncTabs`).
+   - To keep your team out of the project file, put it in `Config/Local.xcconfig` instead, which git ignores: `DEVELOPMENT_TEAM = YOURTEAMID`.
 3. Plug in your iPhone or iPad, select it as the run destination, and press **Run** (`⌘R`).
    - On first install, trust your developer profile in **Settings → General → VPN & Device Management** (and enable **Developer Mode** under **Settings → Privacy & Security** if prompted).
 4. In the app, tap **Pair with QR Code** (and visit `firefox.com/pair` in Firefox on your MacBook) or **Sign in with Mozilla Account**.

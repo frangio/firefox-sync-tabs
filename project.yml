@@ -5,6 +5,11 @@ options:
     iOS: "17.0"
   xcodeVersion: "27.2"
 
+# Config/Project.xcconfig includes the git-ignored Config/Local.xcconfig, which holds DEVELOPMENT_TEAM.
+configFiles:
+  Debug: Config/Project.xcconfig
+  Release: Config/Project.xcconfig
+
 settings:
   base:
     ENABLE_USER_SCRIPT_SANDBOXING: YES

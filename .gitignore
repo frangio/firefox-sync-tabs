@@ -5,3 +5,4 @@ Packages/FirefoxSyncCore/.build/
 Packages/FirefoxSyncCore/.swiftpm/
 *.xcuserdata
 xcuserdata/
+Config/Local.xcconfig
