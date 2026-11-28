@@ -148,6 +148,11 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var bottomToolbarItems: some ToolbarContent {
         if #available(iOS 26.0, *) {
+            if model.isSyncingOnOpen || model.syncOnOpenError != nil {
+                ToolbarItem(placement: .bottomBar) {
+                    syncStatus
+                }
+            }
             ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
                 accountMenu
@@ -155,6 +160,9 @@ struct ContentView: View {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
         } else {
             ToolbarItemGroup(placement: .bottomBar) {
+                if model.isSyncingOnOpen || model.syncOnOpenError != nil {
+                    syncStatus
+                }
                 Spacer()
                 accountMenu
             }
@@ -163,11 +171,37 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var regularTopToolbarItems: some ToolbarContent {
+        if model.isSyncingOnOpen || model.syncOnOpenError != nil {
+            ToolbarItem(placement: .topBarLeading) {
+                syncStatus
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             accountMenu
         }
         if #available(iOS 26.0, *) {
             DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+        }
+    }
+
+    @ViewBuilder
+    private var syncStatus: some View {
+        if model.isSyncingOnOpen {
+            ProgressView()
+                .accessibilityLabel("Syncing tabs")
+        } else if let error = model.syncOnOpenError {
+            Menu {
+                Section(error) {
+                    Button {
+                        Task { await model.syncOnOpen() }
+                    } label: {
+                        Label("Try Again", systemImage: "arrow.clockwise")
+                    }
+                }
+            } label: {
+                Image(systemName: "exclamationmark.triangle")
+            }
+            .accessibilityLabel("Sync failed")
         }
     }
 

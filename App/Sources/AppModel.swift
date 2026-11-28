@@ -20,6 +20,10 @@ final class AppModel: ObservableObject {
     @Published var credentials: FxAAccountCredentials?
     @Published var devices: [SyncedDeviceTabs] = []
     @Published var isLoadingTabs = false
+    /// A silent refresh of cached tabs when the app comes to the foreground.
+    @Published var isSyncingOnOpen = false
+    /// Why the last sync on open failed, while cached tabs stay on screen. Cleared by the next successful sync.
+    @Published var syncOnOpenError: String?
     @Published var isCompletingSignIn = false
     @Published var isSigningOut = false
     @Published var errorMessage: String?
@@ -183,7 +187,7 @@ final class AppModel: ObservableObject {
             guard credentials != nil, !isDemoMode else { return }
             startForegroundPollingIfNeeded()
             Task {
-                await refreshTabs(forceFullFetch: devices.isEmpty, silent: !devices.isEmpty)
+                await syncOnOpen()
             }
         case .inactive, .background:
             isForegroundSyncActive = false
@@ -191,6 +195,20 @@ final class AppModel: ObservableObject {
         @unknown default:
             isForegroundSyncActive = false
             stopForegroundPolling()
+        }
+    }
+
+    /// Refreshes when the app opens. With cached tabs on screen, shows progress and any failure in the toolbar.
+    func syncOnOpen() async {
+        let hasCachedTabs = !devices.isEmpty
+        if hasCachedTabs {
+            isSyncingOnOpen = true
+            syncOnOpenError = nil
+        }
+        let error = await refreshTabs(forceFullFetch: !hasCachedTabs, silent: hasCachedTabs)
+        isSyncingOnOpen = false
+        if hasCachedTabs, credentials != nil {
+            syncOnOpenError = error
         }
     }
 
@@ -210,17 +228,19 @@ final class AppModel: ObservableObject {
         foregroundPollingTask = nil
     }
 
-    func refreshTabs(forceFullFetch: Bool = true, silent: Bool = false) async {
+    /// Returns the error message when the fetch fails for a reason other than a revoked session.
+    @discardableResult
+    func refreshTabs(forceFullFetch: Bool = true, silent: Bool = false) async -> String? {
         if forceFullFetch {
             await FaviconLoader.shared.clearFailures()
         }
         if isDemoMode {
             lastSyncedAt = Date()
-            return
+            return nil
         }
-        guard !refreshInFlight else { return }
+        guard !refreshInFlight else { return nil }
         await retryPendingRevocations()
-        guard let credentials else { return }
+        guard let credentials else { return nil }
         let generation = sessionGeneration
         refreshInFlight = true
         if !silent {
@@ -241,7 +261,7 @@ final class AppModel: ObservableObject {
                 knownTabsCollectionModified: forceFullFetch ? nil : lastTabsCollectionModified,
                 forceFullFetch: forceFullFetch
             )
-            guard generation == sessionGeneration else { return }
+            guard generation == sessionGeneration else { return nil }
             if let updated = result.updatedCredentials {
                 self.credentials = updated
                 try? store.save(updated)
@@ -270,8 +290,10 @@ final class AppModel: ObservableObject {
             if silent {
                 errorMessage = nil
             }
+            syncOnOpenError = nil
+            return nil
         } catch let error as FxAClientError where isUnauthorized(error) {
-            guard generation == sessionGeneration else { return }
+            guard generation == sessionGeneration else { return nil }
             sessionGeneration &+= 1
             stopForegroundPolling()
             await client.clearCachedSession()
@@ -282,12 +304,15 @@ final class AppModel: ObservableObject {
             lastSyncedAt = nil
             lastTabsCollectionModified = nil
             searchText = ""
+            syncOnOpenError = nil
             errorMessage = error.localizedDescription
+            return nil
         } catch {
-            guard generation == sessionGeneration else { return }
+            guard generation == sessionGeneration else { return nil }
             if !silent || devices.isEmpty {
                 errorMessage = error.localizedDescription
             }
+            return error.localizedDescription
         }
     }
 
@@ -326,6 +351,7 @@ final class AppModel: ObservableObject {
         lastTabsCollectionModified = nil
         searchText = ""
         isDemoMode = false
+        syncOnOpenError = nil
         errorMessage = keychainError ?? revocationWarning
     }
 
