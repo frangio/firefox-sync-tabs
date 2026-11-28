@@ -47,9 +47,9 @@
 			isa = PBXGroup;
 			children = (
 				49FC00C9B67EEA85B375B88E /* Packages */,
+				8343E88273E770B11087BC07 /* Resources */,
 				C9CFD28E49EEA8BD52DD851C /* Sources */,
 				D34CFC0AADDA518125B77D18 /* Products */,
-				8343E88273E770B11087BC07 /* Resources */,
 			);
 			sourceTree = "<group>";
 		};
@@ -101,8 +101,8 @@
 			buildConfigurationList = E6A64DBBF5CC3DD64CF3B5E8 /* Build configuration list for PBXNativeTarget "FirefoxSyncTabs" */;
 			buildPhases = (
 				590A490A901497FBA4A165E5 /* Sources */,
-				5F9D27AC5FDE354259ABE479 /* Frameworks */,
 				D02BBF7CFEE28DDC773BF9EB /* Resources */,
+				5F9D27AC5FDE354259ABE479 /* Frameworks */,
 			);
 			buildRules = (
 			);

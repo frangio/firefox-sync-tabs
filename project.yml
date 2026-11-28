@@ -3,7 +3,12 @@ options:
   bundleIdPrefix: net.frangio
   deploymentTarget:
     iOS: "17.0"
-  xcodeVersion: "16.0"
+  xcodeVersion: "27.2"
+
+settings:
+  base:
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
 
 packages:
   FirefoxSyncCore:
@@ -17,10 +22,10 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources/Assets.xcassets
-    info:
-      path: App/Resources/Info.plist
     settings:
       base:
+        # Info.plist is maintained by hand. An `info:` entry would make XcodeGen overwrite it.
+        INFOPLIST_FILE: App/Resources/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: net.frangio.FirefoxSyncTabs
         PRODUCT_NAME: FirefoxSyncTabs
         TARGETED_DEVICE_FAMILY: "1,2"
