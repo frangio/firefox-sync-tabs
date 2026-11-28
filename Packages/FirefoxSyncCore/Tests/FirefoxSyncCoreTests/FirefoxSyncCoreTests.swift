@@ -452,4 +452,68 @@ final class FirefoxSyncCoreTests: XCTestCase {
         XCTAssertFalse(FirefoxSyncClient.isValidSyncRecordID("a/b"))
         XCTAssertFalse(FirefoxSyncClient.isValidSyncRecordID(""))
     }
+
+    func testDecryptDeviceTabsOrganizesByWindowAndTabBarOrder() throws {
+        let keyBundle = try SyncKeyBundle(
+            encryptionKey: Data(repeating: 0x55, count: 32),
+            hmacKey: Data(repeating: 0x66, count: 32)
+        )
+
+        // Mirrors Firefox Desktop's wire format:
+        // - `tabs` array is sorted by `lastUsed` descending (not tab bar order)
+        // - tab at position 0 omits `"index"` due to serde skip_if_default
+        // - `windows` map gives window recency order via 1-based `index`
+        let tabsJSON = """
+        {
+          "id": "desktop-1",
+          "clientName": "MacBook Pro",
+          "windows": {
+            "window-1": { "id": "window-1", "index": 2, "lastUsed": 0 },
+            "window-0": { "id": "window-0", "index": 1, "lastUsed": 0 }
+          },
+          "tabs": [
+            { "title": "Win2 Second", "urlHistory": ["https://win2-second.example/"], "lastUsed": 500, "windowId": "window-1", "index": 1 },
+            { "title": "Win1 Third", "urlHistory": ["https://win1-third.example/"], "lastUsed": 400, "windowId": "window-0", "index": 2 },
+            { "title": "Win1 Second", "urlHistory": ["https://win1-second.example/"], "lastUsed": 300, "windowId": "window-0", "index": 1 },
+            { "title": "Win2 First", "urlHistory": ["https://win2-first.example/"], "lastUsed": 200, "windowId": "window-1" },
+            { "title": "Win1 First", "urlHistory": ["https://win1-first.example/"], "lastUsed": 100, "windowId": "window-0", "pinned": true }
+          ]
+        }
+        """
+
+        let encrypted = try keyBundle.encrypt(Data(tabsJSON.utf8), iv: Data(0..<16))
+        let payloadJSON = String(data: try JSONEncoder().encode(encrypted), encoding: .utf8)!
+        let bso = SyncBSO(id: "desktop-1", modified: 1_760_000_000, payload: payloadJSON)
+
+        let device = try XCTUnwrap(TabsBSODecoder.decryptDeviceTabs(bso: bso, tabsKeyBundle: keyBundle))
+        XCTAssertEqual(device.windows.map(\.id), ["window-0", "window-1"])
+        XCTAssertEqual(device.windows.map(\.index), [1, 2])
+        XCTAssertEqual(
+            device.windows[0].tabs.map(\.title),
+            ["Win1 First", "Win1 Second", "Win1 Third"]
+        )
+        XCTAssertEqual(
+            device.windows[1].tabs.map(\.title),
+            ["Win2 First", "Win2 Second"]
+        )
+
+        // Legacy payload without windowId or index falls back to one window ordered by lastUsed desc.
+        let legacyJSON = """
+        {
+          "id": "legacy-1",
+          "clientName": "Old Firefox",
+          "tabs": [
+            { "title": "Older", "urlHistory": ["https://older.example/"], "lastUsed": 100 },
+            { "title": "Newer", "urlHistory": ["https://newer.example/"], "lastUsed": 200 }
+          ]
+        }
+        """
+        let legacyEncrypted = try keyBundle.encrypt(Data(legacyJSON.utf8), iv: Data(0..<16))
+        let legacyPayload = String(data: try JSONEncoder().encode(legacyEncrypted), encoding: .utf8)!
+        let legacyBSO = SyncBSO(id: "legacy-1", modified: 1_760_000_000, payload: legacyPayload)
+
+        let legacyDevice = try XCTUnwrap(TabsBSODecoder.decryptDeviceTabs(bso: legacyBSO, tabsKeyBundle: keyBundle))
+        XCTAssertEqual(legacyDevice.windows.count, 1)
+        XCTAssertEqual(legacyDevice.windows[0].tabs.map(\.title), ["Newer", "Older"])
+    }
 }

@@ -54,6 +54,7 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let isPinned: Bool
     public let tabGroupName: String?
     public let windowID: String?
+    public let tabIndex: Int?
 
     public init(
         id: String,
@@ -64,7 +65,8 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         isInactive: Bool = false,
         isPinned: Bool = false,
         tabGroupName: String? = nil,
-        windowID: String? = nil
+        windowID: String? = nil,
+        tabIndex: Int? = nil
     ) {
         self.id = id
         self.title = title
@@ -75,6 +77,7 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.isPinned = isPinned
         self.tabGroupName = tabGroupName
         self.windowID = windowID
+        self.tabIndex = tabIndex
     }
 
     public var displayTitle: String {
@@ -87,17 +90,40 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 }
 
+public struct SyncedWindow: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let index: Int
+    public let tabs: [SyncedTab]
+
+    public init(id: String, index: Int, tabs: [SyncedTab]) {
+        self.id = id
+        self.index = index
+        self.tabs = tabs
+    }
+}
+
 public struct SyncedDeviceTabs: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public let clientName: String
     public let modifiedAt: Date?
-    public let tabs: [SyncedTab]
+    public let windows: [SyncedWindow]
+
+    public var tabs: [SyncedTab] {
+        windows.flatMap(\.tabs)
+    }
+
+    public init(id: String, clientName: String, modifiedAt: Date?, windows: [SyncedWindow]) {
+        self.id = id
+        self.clientName = clientName
+        self.modifiedAt = modifiedAt
+        self.windows = windows
+    }
 
     public init(id: String, clientName: String, modifiedAt: Date?, tabs: [SyncedTab]) {
         self.id = id
         self.clientName = clientName
         self.modifiedAt = modifiedAt
-        self.tabs = tabs
+        self.windows = tabs.isEmpty ? [] : [SyncedWindow(id: "default", index: 1, tabs: tabs)]
     }
 }
 
@@ -249,7 +275,7 @@ public enum ActiveDeviceFilter {
                 id: device.id,
                 clientName: preferredName,
                 modifiedAt: device.modifiedAt,
-                tabs: device.tabs
+                windows: device.windows
             )
 
             if let existing = bestByFxAID[matchedFxAID] {
@@ -281,6 +307,14 @@ struct RawTabsRecord: Decodable {
     let tabsDisabled: Bool?
     let tabs: [RawTabEntry]?
     let tabGroups: [String: RawTabGroup]?
+    let windows: [String: RawTabWindow]?
+}
+
+struct RawTabWindow: Decodable {
+    let id: String?
+    let index: Int?
+    let lastUsed: Int64?
+    let windowType: Int?
 }
 
 struct RawTabGroup: Decodable {
@@ -296,6 +330,7 @@ struct RawTabEntry: Decodable {
     let lastUsed: Int64?
     let inactive: Bool?
     let pinned: Bool?
+    let index: Int?
     let tabGroupId: String?
     let windowId: String?
 
@@ -306,6 +341,7 @@ struct RawTabEntry: Decodable {
         case lastUsed
         case inactive
         case pinned
+        case index
         case tabGroupId
         case windowId
     }
@@ -317,6 +353,7 @@ struct RawTabEntry: Decodable {
         icon = try container.decodeIfPresent(String.self, forKey: .icon)
         inactive = try container.decodeIfPresent(Bool.self, forKey: .inactive)
         pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
+        index = try? container.decodeIfPresent(Int.self, forKey: .index)
         tabGroupId = try container.decodeIfPresent(String.self, forKey: .tabGroupId)
         windowId = try container.decodeIfPresent(String.self, forKey: .windowId)
 
@@ -389,7 +426,8 @@ public enum TabsBSODecoder {
         }
 
         let groups = record.tabGroups ?? [:]
-        var parsedTabs: [SyncedTab] = []
+        let rawWindows = record.windows ?? [:]
+        var parsedTabs: [(offset: Int, tab: SyncedTab)] = []
         for (index, entry) in (record.tabs ?? []).enumerated() {
             let history = entry.urlHistory ?? []
             guard let firstURLString = history.first,
@@ -424,14 +462,100 @@ public enum TabsBSODecoder {
                 isInactive: entry.inactive ?? false,
                 isPinned: entry.pinned ?? false,
                 tabGroupName: groupName,
-                windowID: (entry.windowId?.isEmpty == false) ? entry.windowId : nil
+                windowID: (entry.windowId?.isEmpty == false) ? entry.windowId : nil,
+                tabIndex: entry.index
             )
-            parsedTabs.append(tab)
+            parsedTabs.append((offset: index, tab: tab))
         }
 
-        // Most recently used tabs first; preserve original order as tie-breaker.
-        let indexed = parsedTabs.enumerated().sorted { lhs, rhs in
-            switch (lhs.element.lastUsed, rhs.element.lastUsed) {
+        let windows = organizeIntoWindows(parsedTabs: parsedTabs, rawWindows: rawWindows)
+
+        let sanitizedClientName = sanitizeDisplayText(record.clientName ?? "")
+        let clientName = sanitizedClientName.isEmpty ? "Firefox Device" : sanitizedClientName
+
+        return SyncedDeviceTabs(
+            id: record.id,
+            clientName: clientName,
+            modifiedAt: bso.modified.map { Date(timeIntervalSince1970: $0) },
+            windows: windows
+        )
+    }
+
+    private static func organizeIntoWindows(
+        parsedTabs: [(offset: Int, tab: SyncedTab)],
+        rawWindows: [String: RawTabWindow]
+    ) -> [SyncedWindow] {
+        guard !parsedTabs.isEmpty else { return [] }
+
+        let hasWindowIDs = parsedTabs.contains { $0.tab.windowID != nil }
+        guard hasWindowIDs else {
+            return [SyncedWindow(id: "default", index: 1, tabs: sortTabsInWindow(parsedTabs))]
+        }
+
+        var buckets: [String: [(offset: Int, tab: SyncedTab)]] = [:]
+        var ungrouped: [(offset: Int, tab: SyncedTab)] = []
+        for item in parsedTabs {
+            if let windowID = item.tab.windowID {
+                buckets[windowID, default: []].append(item)
+            } else {
+                ungrouped.append(item)
+            }
+        }
+
+        // Order windows by Firefox's window index (lower = more recently used), falling back
+        // to the most recently used tab in the window when window metadata is absent.
+        let sortedWindowIDs = buckets.keys.sorted { lhsID, rhsID in
+            let lhsMeta = rawWindows[lhsID]
+            let rhsMeta = rawWindows[rhsID]
+            let lhsIndex = lhsMeta.map { $0.index ?? 0 } ?? Int.max
+            let rhsIndex = rhsMeta.map { $0.index ?? 0 } ?? Int.max
+            if lhsIndex != rhsIndex {
+                return lhsIndex < rhsIndex
+            }
+            let lhsRecent = buckets[lhsID]?.compactMap(\.tab.lastUsed).max() ?? .distantPast
+            let rhsRecent = buckets[rhsID]?.compactMap(\.tab.lastUsed).max() ?? .distantPast
+            if lhsRecent != rhsRecent {
+                return lhsRecent > rhsRecent
+            }
+            return lhsID.localizedStandardCompare(rhsID) == .orderedAscending
+        }
+
+        var result: [SyncedWindow] = []
+        for (position, windowID) in sortedWindowIDs.enumerated() {
+            guard let items = buckets[windowID], !items.isEmpty else { continue }
+            result.append(
+                SyncedWindow(
+                    id: windowID,
+                    index: position + 1,
+                    tabs: sortTabsInWindow(items)
+                )
+            )
+        }
+        if !ungrouped.isEmpty {
+            result.append(
+                SyncedWindow(
+                    id: "other",
+                    index: result.count + 1,
+                    tabs: sortTabsInWindow(ungrouped)
+                )
+            )
+        }
+        return result
+    }
+
+    private static func sortTabsInWindow(_ items: [(offset: Int, tab: SyncedTab)]) -> [SyncedTab] {
+        // Firefox Desktop omits `"index"` when a tab's 0-based position is 0 (serde skip_if_default),
+        // so when any tab in the window carries an index, missing index means position 0.
+        let hasTabIndices = items.contains { $0.tab.tabIndex != nil }
+        return items.sorted { lhs, rhs in
+            if hasTabIndices {
+                let lIndex = lhs.tab.tabIndex ?? 0
+                let rIndex = rhs.tab.tabIndex ?? 0
+                if lIndex != rIndex {
+                    return lIndex < rIndex
+                }
+            }
+            switch (lhs.tab.lastUsed, rhs.tab.lastUsed) {
             case let (l?, r?) where l != r:
                 return l > r
             case (_?, nil):
@@ -441,17 +565,7 @@ public enum TabsBSODecoder {
             default:
                 return lhs.offset < rhs.offset
             }
-        }
-
-        let sanitizedClientName = sanitizeDisplayText(record.clientName ?? "")
-        let clientName = sanitizedClientName.isEmpty ? "Firefox Device" : sanitizedClientName
-
-        return SyncedDeviceTabs(
-            id: record.id,
-            clientName: clientName,
-            modifiedAt: bso.modified.map { Date(timeIntervalSince1970: $0) },
-            tabs: indexed.map(\.element)
-        )
+        }.map(\.tab)
     }
 
     /// Strips Unicode bidirectional override/isolate control characters and trims whitespace.

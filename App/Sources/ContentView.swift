@@ -9,11 +9,7 @@ struct ContentView: View {
     var body: some View {
         Group {
             if model.isSignedIn {
-                if horizontalSizeClass == .regular {
-                    iPadSplitView
-                } else {
-                    iPhoneListView
-                }
+                tabsListView
             } else {
                 SignInLandingView(model: model)
             }
@@ -54,75 +50,32 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - iPhone Layout
-
-    private var iPhoneListView: some View {
-        NavigationStack {
+    private var tabsListView: some View {
+        let isCompact = horizontalSizeClass == .compact
+        return NavigationStack {
             tabsListContent(devices: model.filteredDevices)
-                .navigationTitle("Firefox Tabs")
+                .navigationBarTitleDisplayMode(.inline)
                 .searchable(text: $model.searchText, prompt: "Search tabs or domains")
+                .minimizedSearchToolbar()
                 .toolbar {
-                    accountToolbarItems
-                }
-        }
-    }
-
-    // MARK: - iPad Split Layout
-
-    private var iPadSplitView: some View {
-        NavigationSplitView {
-            List(selection: $model.selectedDeviceID) {
-                Section("Devices") {
-                    ForEach(model.devices) { device in
-                        HStack {
-                            Label(device.clientName, systemImage: deviceSymbol(for: device.clientName))
-                            Spacer()
-                            Text("\(device.tabs.count)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .tag(device.id)
+                    if isCompact {
+                        bottomToolbarItems
+                    } else {
+                        regularTopToolbarItems
                     }
                 }
-            }
-            .navigationTitle("Firefox Tabs")
-            .toolbar {
-                accountToolbarItems
-            }
-        } detail: {
-            tabsListContent(devices: detailDevicesForIPad, showSectionHeaders: detailDevicesForIPad.count != 1)
-                .navigationTitle(detailDevicesForIPad.count == 1 ? detailDevicesForIPad[0].clientName : "All Tabs")
-                .searchable(text: $model.searchText, prompt: "Search tabs or domains")
+                .toolbar(isCompact ? .hidden : .visible, for: .navigationBar)
         }
-    }
-
-    private var detailDevicesForIPad: [SyncedDeviceTabs] {
-        if !model.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return model.filteredDevices
-        }
-        if let selectedID = model.selectedDeviceID,
-           let device = model.devices.first(where: { $0.id == selectedID }) {
-            return [device]
-        }
-        return model.filteredDevices
     }
 
     @ViewBuilder
-    private func tabsListContent(devices: [SyncedDeviceTabs], showSectionHeaders: Bool = true) -> some View {
+    private func tabsListContent(devices: [SyncedDeviceTabs]) -> some View {
         List {
             if let error = model.errorMessage {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                         .font(.callout)
-                }
-            }
-
-            if model.isDemoMode {
-                Section {
-                    Label("Previewing sample tabs (Demo Mode)", systemImage: "sparkles")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -147,24 +100,34 @@ struct ContentView: View {
                 }
             } else {
                 ForEach(devices) { device in
-                    Section {
-                        ForEach(device.tabs) { tab in
-                            TabRowView(tab: tab)
-                        }
-                    } header: {
-                        if showSectionHeaders {
-                            HStack {
-                                Label(device.clientName, systemImage: deviceSymbol(for: device.clientName))
-                                Spacer()
-                                Text("\(device.tabs.count)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                    let windowCount = device.windows.count
+
+                    ForEach(Array(device.windows.enumerated()), id: \.element.id) { offset, window in
+                        Section {
+                            ForEach(window.tabs) { tab in
+                                TabRowView(tab: tab)
+                            }
+                        } header: {
+                            // Mirrors TabRowView: a 26pt icon column and 12pt spacing,
+                            // so the device name lines up with the tab titles.
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Image(systemName: deviceSymbol(for: device.clientName))
+                                    .frame(width: 26)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    if windowCount > 1 {
+                                        Text("\(device.clientName) \(windowNumberText(offset + 1))")
+                                    } else {
+                                        Text(device.clientName)
+                                    }
+                                    if let modified = device.modifiedAt {
+                                        Text("Synced \(RelativeTime.string(for: modified))")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
                             }
                         }
-                    } footer: {
-                        if let modified = device.modifiedAt {
-                            Text("Synced \(RelativeTime.string(for: modified))")
-                        }
+                        .headerProminence(.increased)
                     }
                 }
             }
@@ -175,44 +138,60 @@ struct ContentView: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var accountToolbarItems: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                Task { await model.refreshTabs() }
-            } label: {
-                if model.isLoadingTabs {
-                    ProgressView()
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                }
-            }
-            .disabled(model.isLoadingTabs)
-            .accessibilityLabel("Refresh Tabs")
-        }
+    /// SF Symbols has numbered squares for 0 through 50.
+    private func windowNumberText(_ number: Int) -> Text {
+        number <= 50
+            ? Text(Image(systemName: "\(number).square"))
+            : Text("\(Image(systemName: "macwindow")) \(number)")
+    }
 
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                if let email = model.credentials?.email {
-                    Text(email)
-                } else if model.isDemoMode {
-                    Text("Demo Mode")
-                }
-                if let synced = model.lastSyncedAt {
-                    Text("Updated \(synced.formatted(date: .omitted, time: .shortened))")
-                }
-                Divider()
-                Button(role: .destructive) {
-                    Task { await model.signOut() }
-                } label: {
-                    Label(model.isDemoMode ? "Exit Demo" : "Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
-                }
-                .disabled(model.isSigningOut)
-            } label: {
-                Image(systemName: "person.crop.circle")
+    @ToolbarContentBuilder
+    private var bottomToolbarItems: some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                accountMenu
             }
-            .accessibilityLabel("Account")
+            DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        } else {
+            ToolbarItemGroup(placement: .bottomBar) {
+                Spacer()
+                accountMenu
+            }
         }
+    }
+
+    @ToolbarContentBuilder
+    private var regularTopToolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            accountMenu
+        }
+        if #available(iOS 26.0, *) {
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+        }
+    }
+
+    private var accountMenu: some View {
+        Menu {
+            if let email = model.credentials?.email {
+                Text(email)
+            } else if model.isDemoMode {
+                Text("Demo Mode")
+            }
+            if let synced = model.lastSyncedAt {
+                Text("Updated \(synced.formatted(date: .omitted, time: .shortened))")
+            }
+            Divider()
+            Button(role: .destructive) {
+                Task { await model.signOut() }
+            } label: {
+                Label(model.isDemoMode ? "Exit Demo" : "Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
+            }
+            .disabled(model.isSigningOut)
+        } label: {
+            Image(systemName: "person.crop.circle")
+        }
+        .accessibilityLabel("Account")
     }
 
     private func deviceSymbol(for name: String) -> String {
@@ -390,5 +369,16 @@ private enum RelativeTime {
             return "just now"
         }
         return formatter.localizedString(for: date, relativeTo: now)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func minimizedSearchToolbar() -> some View {
+        if #available(iOS 26.0, *) {
+            self.searchToolbarBehavior(.minimize)
+        } else {
+            self
+        }
     }
 }

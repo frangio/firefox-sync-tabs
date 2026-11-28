@@ -25,7 +25,6 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var lastSyncedAt: Date?
     @Published var searchText = ""
-    @Published var selectedDeviceID: String?
     @Published var activeSignInMode: SignInMode?
     @Published var isShowingQRScanner = false
     @Published var isDemoMode = false
@@ -79,17 +78,21 @@ final class AppModel: ObservableObject {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return devices }
         return devices.compactMap { device in
-            let matches = device.tabs.filter { tab in
-                tab.displayTitle.localizedCaseInsensitiveContains(query) ||
-                tab.url.absoluteString.localizedCaseInsensitiveContains(query) ||
-                (tab.tabGroupName?.localizedCaseInsensitiveContains(query) ?? false)
+            let matchedWindows = device.windows.compactMap { window -> SyncedWindow? in
+                let matches = window.tabs.filter { tab in
+                    tab.displayTitle.localizedCaseInsensitiveContains(query) ||
+                    tab.url.absoluteString.localizedCaseInsensitiveContains(query) ||
+                    (tab.tabGroupName?.localizedCaseInsensitiveContains(query) ?? false)
+                }
+                guard !matches.isEmpty else { return nil }
+                return SyncedWindow(id: window.id, index: window.index, tabs: matches)
             }
-            guard !matches.isEmpty else { return nil }
+            guard !matchedWindows.isEmpty else { return nil }
             return SyncedDeviceTabs(
                 id: device.id,
                 clientName: device.clientName,
                 modifiedAt: device.modifiedAt,
-                tabs: matches
+                windows: matchedWindows
             )
         }
     }
@@ -237,9 +240,6 @@ final class AppModel: ObservableObject {
             }
             if !result.didSkipUnchanged {
                 devices = result.devices
-                if selectedDeviceID == nil || !result.devices.contains(where: { $0.id == selectedDeviceID }) {
-                    selectedDeviceID = result.devices.first?.id
-                }
             }
             lastSyncedAt = Date()
             if silent {
@@ -255,7 +255,6 @@ final class AppModel: ObservableObject {
             devices = []
             lastSyncedAt = nil
             lastTabsCollectionModified = nil
-            selectedDeviceID = nil
             searchText = ""
             errorMessage = error.localizedDescription
         } catch {
@@ -298,7 +297,6 @@ final class AppModel: ObservableObject {
         devices = []
         lastSyncedAt = nil
         lastTabsCollectionModified = nil
-        selectedDeviceID = nil
         searchText = ""
         isDemoMode = false
         errorMessage = keychainError ?? revocationWarning
@@ -310,65 +308,94 @@ final class AppModel: ObservableObject {
         devices = [
             SyncedDeviceTabs(
                 id: "demo-macbook",
-                clientName: "MacBook Pro (Firefox)",
+                clientName: "MacBook Pro",
                 modifiedAt: now.addingTimeInterval(-120),
-                tabs: [
-                    SyncedTab(
-                        id: "1",
-                        title: "Pairing Flow Architecture | Firefox Ecosystem Platform",
-                        url: URL(string: "https://mozilla.github.io/ecosystem-platform/explanation/pairing-flow-architecture")!,
-                        iconURL: URL(string: "https://www.mozilla.org/media/img/favicons/mozilla/favicon.d25d81d39065.ico")!,
-                        lastUsed: now.addingTimeInterval(-90),
-                        isPinned: true,
-                        tabGroupName: "Research"
+                windows: [
+                    SyncedWindow(
+                        id: "window-0",
+                        index: 1,
+                        tabs: [
+                            SyncedTab(
+                                id: "1",
+                                title: "Pairing Flow Architecture | Firefox Ecosystem Platform",
+                                url: URL(string: "https://mozilla.github.io/ecosystem-platform/explanation/pairing-flow-architecture")!,
+                                iconURL: URL(string: "https://www.mozilla.org/media/img/favicons/mozilla/favicon.d25d81d39065.ico")!,
+                                lastUsed: now.addingTimeInterval(-90),
+                                isPinned: true,
+                                tabGroupName: "Research",
+                                windowID: "window-0",
+                                tabIndex: 0
+                            ),
+                            SyncedTab(
+                                id: "2",
+                                title: "SwiftUI NavigationSplitView Documentation",
+                                url: URL(string: "https://developer.apple.com/documentation/swiftui/navigationsplitview")!,
+                                iconURL: URL(string: "https://developer.apple.com/favicon.ico")!,
+                                lastUsed: now.addingTimeInterval(-420),
+                                windowID: "window-0",
+                                tabIndex: 1
+                            ),
+                            SyncedTab(
+                                id: "3",
+                                title: "RFC 7518 — JSON Web Algorithms (JWA)",
+                                url: URL(string: "https://datatracker.ietf.org/doc/html/rfc7518")!,
+                                lastUsed: now.addingTimeInterval(-1800),
+                                tabGroupName: "Research",
+                                windowID: "window-0",
+                                tabIndex: 2
+                            ),
+                        ]
                     ),
-                    SyncedTab(
-                        id: "2",
-                        title: "SwiftUI NavigationSplitView Documentation",
-                        url: URL(string: "https://developer.apple.com/documentation/swiftui/navigationsplitview")!,
-                        iconURL: URL(string: "https://developer.apple.com/favicon.ico")!,
-                        lastUsed: now.addingTimeInterval(-420)
-                    ),
-                    SyncedTab(
-                        id: "3",
-                        title: "RFC 7518 — JSON Web Algorithms (JWA)",
-                        url: URL(string: "https://datatracker.ietf.org/doc/html/rfc7518")!,
-                        lastUsed: now.addingTimeInterval(-1800),
-                        tabGroupName: "Research"
-                    ),
-                    SyncedTab(
-                        id: "4",
-                        title: "Hacker News",
-                        url: URL(string: "https://news.ycombinator.com/")!,
-                        iconURL: URL(string: "https://news.ycombinator.com/y18.svg")!,
-                        lastUsed: now.addingTimeInterval(-3600)
+                    SyncedWindow(
+                        id: "window-1",
+                        index: 2,
+                        tabs: [
+                            SyncedTab(
+                                id: "4",
+                                title: "Hacker News",
+                                url: URL(string: "https://news.ycombinator.com/")!,
+                                iconURL: URL(string: "https://news.ycombinator.com/y18.svg")!,
+                                lastUsed: now.addingTimeInterval(-3600),
+                                windowID: "window-1",
+                                tabIndex: 0
+                            ),
+                        ]
                     ),
                 ]
             ),
             SyncedDeviceTabs(
                 id: "demo-work-mac",
-                clientName: "Work MacBook (Firefox)",
+                clientName: "Work MacBook",
                 modifiedAt: now.addingTimeInterval(-5400),
-                tabs: [
-                    SyncedTab(
-                        id: "5",
-                        title: "Pull Requests · mozilla/application-services",
-                        url: URL(string: "https://github.com/mozilla/application-services/pulls")!,
-                        iconURL: URL(string: "https://github.githubassets.com/favicons/favicon.png")!,
-                        lastUsed: now.addingTimeInterval(-5500)
-                    ),
-                    SyncedTab(
-                        id: "6",
-                        title: "Local Development Environment Notes",
-                        url: URL(string: "https://ampcode.com/docs/orbs")!,
-                        lastUsed: now.addingTimeInterval(-7200)
+                windows: [
+                    SyncedWindow(
+                        id: "window-0",
+                        index: 1,
+                        tabs: [
+                            SyncedTab(
+                                id: "5",
+                                title: "Pull Requests · mozilla/application-services",
+                                url: URL(string: "https://github.com/mozilla/application-services/pulls")!,
+                                iconURL: URL(string: "https://github.githubassets.com/favicons/favicon.png")!,
+                                lastUsed: now.addingTimeInterval(-5500),
+                                windowID: "window-0",
+                                tabIndex: 0
+                            ),
+                            SyncedTab(
+                                id: "6",
+                                title: "Local Development Environment Notes",
+                                url: URL(string: "https://ampcode.com/docs/orbs")!,
+                                lastUsed: now.addingTimeInterval(-7200),
+                                windowID: "window-0",
+                                tabIndex: 1
+                            ),
+                        ]
                     ),
                 ]
             ),
         ]
         isDemoMode = true
         lastSyncedAt = now
-        selectedDeviceID = devices.first?.id
     }
 
     private func revokeOrQueue(_ refreshToken: String) async {
