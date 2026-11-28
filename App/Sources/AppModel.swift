@@ -332,92 +332,47 @@ final class AppModel: ObservableObject {
     func enableDemoData() {
         sessionGeneration &+= 1
         let now = Date()
+
+        func tab(_ id: String, _ title: String, _ url: String, icon: String? = nil, minutesAgo: Double, pinned: Bool = false, index: Int) -> SyncedTab {
+            SyncedTab(
+                id: id,
+                title: title,
+                url: URL(string: url)!,
+                iconURL: icon.flatMap(URL.init(string:)),
+                lastUsed: now.addingTimeInterval(-minutesAgo * 60),
+                isPinned: pinned,
+                windowID: "window-0",
+                tabIndex: index
+            )
+        }
+
         devices = [
             SyncedDeviceTabs(
-                id: "demo-macbook",
-                clientName: "MacBook Pro",
+                id: "demo-home",
+                clientName: "Home",
                 modifiedAt: now.addingTimeInterval(-120),
                 windows: [
-                    SyncedWindow(
-                        id: "window-0",
-                        index: 1,
-                        tabs: [
-                            SyncedTab(
-                                id: "1",
-                                title: "Pairing Flow Architecture | Firefox Ecosystem Platform",
-                                url: URL(string: "https://mozilla.github.io/ecosystem-platform/explanation/pairing-flow-architecture")!,
-                                iconURL: URL(string: "https://www.mozilla.org/media/img/favicons/mozilla/favicon.d25d81d39065.ico")!,
-                                lastUsed: now.addingTimeInterval(-90),
-                                isPinned: true,
-                                tabGroupName: "Research",
-                                windowID: "window-0",
-                                tabIndex: 0
-                            ),
-                            SyncedTab(
-                                id: "2",
-                                title: "SwiftUI NavigationSplitView Documentation",
-                                url: URL(string: "https://developer.apple.com/documentation/swiftui/navigationsplitview")!,
-                                iconURL: URL(string: "https://developer.apple.com/favicon.ico")!,
-                                lastUsed: now.addingTimeInterval(-420),
-                                windowID: "window-0",
-                                tabIndex: 1
-                            ),
-                            SyncedTab(
-                                id: "3",
-                                title: "RFC 7518 — JSON Web Algorithms (JWA)",
-                                url: URL(string: "https://datatracker.ietf.org/doc/html/rfc7518")!,
-                                lastUsed: now.addingTimeInterval(-1800),
-                                tabGroupName: "Research",
-                                windowID: "window-0",
-                                tabIndex: 2
-                            ),
-                        ]
-                    ),
-                    SyncedWindow(
-                        id: "window-1",
-                        index: 2,
-                        tabs: [
-                            SyncedTab(
-                                id: "4",
-                                title: "Hacker News",
-                                url: URL(string: "https://news.ycombinator.com/")!,
-                                iconURL: URL(string: "https://news.ycombinator.com/y18.svg")!,
-                                lastUsed: now.addingTimeInterval(-3600),
-                                windowID: "window-1",
-                                tabIndex: 0
-                            ),
-                        ]
-                    ),
+                    SyncedWindow(id: "window-0", index: 1, tabs: [
+                        tab("1", "Gmail", "https://mail.google.com/", minutesAgo: 1, pinned: true, index: 0),
+                        tab("2", "YouTube", "https://www.youtube.com/", minutesAgo: 4, index: 1),
+                        tab("3", "Reddit - The heart of the internet", "https://www.reddit.com/", minutesAgo: 9, index: 2),
+                        tab("4", "Wikipedia, the free encyclopedia", "https://en.wikipedia.org/wiki/Main_Page", minutesAgo: 25, index: 3),
+                        tab("5", "Yahoo Finance - Stock Market Live, Quotes, Business & Finance News", "https://finance.yahoo.com/", minutesAgo: 40, index: 4),
+                    ]),
                 ]
             ),
             SyncedDeviceTabs(
-                id: "demo-work-mac",
-                clientName: "Work MacBook",
+                id: "demo-office",
+                clientName: "Office",
                 modifiedAt: now.addingTimeInterval(-5400),
                 windows: [
-                    SyncedWindow(
-                        id: "window-0",
-                        index: 1,
-                        tabs: [
-                            SyncedTab(
-                                id: "5",
-                                title: "Pull Requests · mozilla/application-services",
-                                url: URL(string: "https://github.com/mozilla/application-services/pulls")!,
-                                iconURL: URL(string: "https://github.githubassets.com/favicons/favicon.png")!,
-                                lastUsed: now.addingTimeInterval(-5500),
-                                windowID: "window-0",
-                                tabIndex: 0
-                            ),
-                            SyncedTab(
-                                id: "6",
-                                title: "Local Development Environment Notes",
-                                url: URL(string: "https://ampcode.com/docs/orbs")!,
-                                lastUsed: now.addingTimeInterval(-7200),
-                                windowID: "window-0",
-                                tabIndex: 1
-                            ),
-                        ]
-                    ),
+                    SyncedWindow(id: "window-0", index: 1, tabs: [
+                        tab("6", "Google Docs", "https://docs.google.com/document/", icon: "https://ssl.gstatic.com/docs/documents/images/docs-favicon-2026-v2.ico", minutesAgo: 90, pinned: true, index: 0),
+                        tab("7", "Y Combinator", "https://www.ycombinator.com/", minutesAgo: 95, index: 1),
+                        tab("8", "Claude", "https://claude.ai/new", minutesAgo: 100, index: 2),
+                        tab("9", "Array.prototype.map() - JavaScript | MDN", "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map", minutesAgo: 120, index: 3),
+                        tab("10", "GitHub", "https://github.com/", minutesAgo: 180, index: 4),
+                    ]),
                 ]
             ),
         ]

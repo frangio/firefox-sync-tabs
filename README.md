@@ -2,6 +2,8 @@
 
 Read-only iPhone and iPad SwiftUI app that fetches your open Firefox desktop tabs from Mozilla Sync and opens any tapped tab directly in Safari.
 
+<img src="docs/screenshot.png" alt="Synced tabs from two devices" width="300">
+
 ## How it works
 
 - **Sign-in without Fastly bot workarounds:** Uses Mozilla's official mobile OAuth + WebChannel flow (`WKWebView` on `accounts.firefox.com`) with Firefox for iOS's public OAuth client ID (`1b1a3e44c54fbb58`). Supports both **QR code pairing** (`firefox.com/pair` on your MacBook) and **Mozilla Account email/password/passkey sign-in**.
