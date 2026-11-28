@@ -1,4 +1,6 @@
-# Firefox Sync Tabs (iOS & iPadOS)
+<img src="Design/AppIcon-Rounded.png" width="128" height="128" alt="FF Tabs app icon">
+
+# FF Tabs (iOS & iPadOS)
 
 Read-only iPhone and iPad SwiftUI app that fetches your open Firefox desktop tabs from Mozilla Sync and opens any tapped tab directly in Safari.
 
@@ -14,6 +16,7 @@ Read-only iPhone and iPad SwiftUI app that fetches your open Firefox desktop tab
 
 - `Packages/FirefoxSyncCore/` — Pure-Swift package (zero third-party dependencies) implementing OAuth PKCE/JWK, ECDH-ES JWE decryption, Sync 1.5 Hawk signing, AES-256-CBC/HMAC-SHA256 BSO decryption, and `tabs` record parsing, with unit tests against Mozilla's official test vectors.
 - `App/` — Universal SwiftUI app for iPhone (grouped list) and iPad (`NavigationSplitView` by device), with search, pull-to-refresh, QR scanner, and Safari handoff.
+- `Design/` — App icon artwork as SVG (default, dark, and tinted appearances). The PNGs in `App/Resources/Assets.xcassets` and the rounded preview above are exported from these.
 - `FirefoxSyncTabs.xcodeproj` — Ready-to-open Xcode project (generated from `project.yml`).
 
 ## Run on your iPhone or iPad (free Apple ID)

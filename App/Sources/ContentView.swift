@@ -294,7 +294,7 @@ private struct SignInLandingView: View {
                     .foregroundStyle(.orange.gradient)
 
                 VStack(spacing: 8) {
-                    Text("Firefox Sync Tabs")
+                    Text("FF Tabs")
                         .font(.largeTitle.bold())
                     Text("View open tabs from your MacBook's Firefox and open them directly in Safari.")
                         .font(.body)

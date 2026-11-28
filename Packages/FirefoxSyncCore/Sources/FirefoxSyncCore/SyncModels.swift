@@ -170,7 +170,7 @@ public struct LocalDeviceInfo: Equatable, Sendable {
         formFactor: String,
         os: String = "iOS",
         appPackage: String = "net.frangio.FirefoxSyncTabs",
-        application: String = "Firefox Sync Tabs",
+        application: String = "FF Tabs",
         version: String = "1.0"
     ) {
         self.name = name

@@ -45,12 +45,12 @@ final class AppModel: ObservableObject {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let bundleID = Bundle.main.bundleIdentifier ?? "net.frangio.FirefoxSyncTabs"
         return LocalDeviceInfo(
-            name: "Firefox Sync Tabs (\(modelLabel))",
+            name: "FF Tabs (\(modelLabel))",
             type: isPad ? "tablet" : "mobile",
             formFactor: isPad ? "tablet" : "phone",
             os: "iOS",
             appPackage: bundleID,
-            application: "Firefox Sync Tabs",
+            application: "FF Tabs",
             version: version
         )
     }

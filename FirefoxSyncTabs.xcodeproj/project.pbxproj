@@ -15,10 +15,12 @@
 		98819BDDDECC3520349933F1 /* FaviconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C0FDD5F5CED4239F6A671A7 /* FaviconView.swift */; };
 		AABC0552816F4B15927BB855 /* FxASignInSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBA8DCD7B19D171760A96525 /* FxASignInSheet.swift */; };
 		B116DBA8D0E06647DCA49E48 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE91F08540524E2042DEADF /* AppModel.swift */; };
+		C88C992B86EBFDB70FDDDB98 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2354E77CE1811EAF55F0D60C /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		155FD94525C60198B4095FD0 /* FirefoxSyncCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FirefoxSyncCore; path = Packages/FirefoxSyncCore; sourceTree = SOURCE_ROOT; };
+		2354E77CE1811EAF55F0D60C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2C0FDD5F5CED4239F6A671A7 /* FaviconView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaviconView.swift; sourceTree = "<group>"; };
 		640B920CC3244B99E45CFAA2 /* QRScannerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerSheet.swift; sourceTree = "<group>"; };
 		78949E61329DD82676D641B3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -47,6 +49,7 @@
 				49FC00C9B67EEA85B375B88E /* Packages */,
 				C9CFD28E49EEA8BD52DD851C /* Sources */,
 				D34CFC0AADDA518125B77D18 /* Products */,
+				8343E88273E770B11087BC07 /* Resources */,
 			);
 			sourceTree = "<group>";
 		};
@@ -56,6 +59,15 @@
 				155FD94525C60198B4095FD0 /* FirefoxSyncCore */,
 			);
 			path = Packages;
+			sourceTree = "<group>";
+		};
+		8343E88273E770B11087BC07 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				2354E77CE1811EAF55F0D60C /* Assets.xcassets */,
+			);
+			name = Resources;
+			path = App/Resources;
 			sourceTree = "<group>";
 		};
 		C9CFD28E49EEA8BD52DD851C /* Sources */ = {
@@ -90,6 +102,7 @@
 			buildPhases = (
 				590A490A901497FBA4A165E5 /* Sources */,
 				5F9D27AC5FDE354259ABE479 /* Frameworks */,
+				D02BBF7CFEE28DDC773BF9EB /* Resources */,
 			);
 			buildRules = (
 			);
@@ -138,6 +151,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D02BBF7CFEE28DDC773BF9EB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C88C992B86EBFDB70FDDDB98 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		590A490A901497FBA4A165E5 /* Sources */ = {

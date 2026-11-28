@@ -16,6 +16,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: App/Sources
+      - path: App/Resources/Assets.xcassets
     info:
       path: App/Resources/Info.plist
     settings:

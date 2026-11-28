@@ -420,7 +420,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
             hmacKey: Data(repeating: 0x24, count: 32)
         )
         let fixedIV = Data(0..<16)
-        let clientJSON = #"{"id":"AbCdEf0123_-","name":"Firefox Sync Tabs (iPhone)","type":"mobile","commands":[],"version":"1.0","protocols":["1.5"],"os":"iOS","appPackage":"net.frangio.FirefoxSyncTabs","application":"Firefox Sync Tabs","formfactor":"phone","fxaDeviceId":"deadbeef01234567"}"#
+        let clientJSON = #"{"id":"AbCdEf0123_-","name":"FF Tabs (iPhone)","type":"mobile","commands":[],"version":"1.0","protocols":["1.5"],"os":"iOS","appPackage":"net.frangio.FirefoxSyncTabs","application":"FF Tabs","formfactor":"phone","fxaDeviceId":"deadbeef01234567"}"#
         let encrypted = try keyBundle.encrypt(Data(clientJSON.utf8), iv: fixedIV)
         let payloadJSON = String(data: try JSONEncoder().encode(encrypted), encoding: .utf8)!
         let bso = SyncBSO(id: "AbCdEf0123_-", modified: 1_760_000_000, payload: payloadJSON)
@@ -428,7 +428,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
         let decoded = try TabsBSODecoder.decryptClientRecord(bso: bso, clientsKeyBundle: keyBundle)
         XCTAssertEqual(decoded?.id, "AbCdEf0123_-")
         XCTAssertEqual(decoded?.fxaDeviceID, "deadbeef01234567")
-        XCTAssertEqual(decoded?.name, "Firefox Sync Tabs (iPhone)")
+        XCTAssertEqual(decoded?.name, "FF Tabs (iPhone)")
 
         // Tampering with ciphertext must fail HMAC before decryption.
         XCTAssertThrowsError(
