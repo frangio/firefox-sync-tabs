@@ -1,35 +1,39 @@
-<img src="Design/AppIcon-Rounded.png" width="128" height="128" alt="FF Tabs app icon">
+<img src="Design/AppIcon-Rounded.png" width="96" height="96" alt="FF Tabs">
 
-# FF Tabs (iOS & iPadOS)
+# FF Tabs
 
-Read-only iPhone and iPad SwiftUI app that fetches your open Firefox desktop tabs from Mozilla Sync and opens any tapped tab directly in Safari.
+An iOS and iPadOS app that connects to Firefox's built-in Sync to view open tabs from your other devices and open them in Safari.
 
-<img src="docs/screenshot.png" alt="Synced tabs from two devices" width="300">
+<img src="docs/screenshot.png" alt="Synced Firefox tabs grouped by device" width="300">
 
-## How it works
+## How It Works
 
-- **Sign-in without Fastly bot workarounds:** Uses Mozilla's official mobile OAuth + WebChannel flow (`WKWebView` on `accounts.firefox.com`) with Firefox for iOS's public OAuth client ID (`1b1a3e44c54fbb58`). Supports both **QR code pairing** (`firefox.com/pair` on your MacBook) and **Mozilla Account email/password/passkey sign-in**.
-- **End-to-end decryption on device:** Decrypts the ECDH-ES/A256GCM scoped-key JWE (`oldsync` `kSync`), authenticates to Mozilla's Sync Tokenserver, fetches `storage/crypto/keys` and `storage/tabs?full=1` with Hawk-signed GET requests, and decrypts BSO payloads with HMAC-SHA256 + AES-256-CBC.
-- **Sync access & security note:** This app reads your synced tabs (`storage/crypto/keys`, `storage/tabs`, `storage/clients`) and registers only its own minimal FxA device + `storage/clients` record (so desktop Firefox enables 5-second tab quick-writes when it is your only Firefox browser; cleaned up on sign-out). It never writes to `storage/tabs` or any other Sync data collection, and stores credentials exclusively in this device's Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). However, Mozilla's `https://identity.mozilla.com/apps/oldsync` scope and root `kSync` key technically grant read/write access to all Sync collections on your account, and reusing Firefox for iOS's public client ID (`1b1a3e44c54fbb58`) is intended strictly for personal use—do not distribute this app publicly under that client ID.
+FF Tabs talks directly to Mozilla's built-in Firefox Sync service, with no browser extension or companion server needed. Sign-in uses the standard Mozilla Account OAuth and WebChannel flow on `accounts.firefox.com`: scan the QR code at `firefox.com/pair` in a signed-in Firefox browser, or sign in with your email, password, or passkey.
 
-## Project layout
+All Sync protocol and cryptographic logic lives in [`FirefoxSyncCore`](Packages/FirefoxSyncCore), a Swift package with no third-party dependencies. It implements OAuth PKCE, ECDH-ES (`A256GCM`) scoped-key unwrapping, Tokenserver authentication, Hawk request signing, and Sync 1.5 record decryption (`AES-256-CBC` + `HMAC-SHA256`). Tabs are decrypted locally on device, and credentials are stored in the Keychain (`WhenUnlockedThisDeviceOnly`).
 
-- `Packages/FirefoxSyncCore/` — Pure-Swift package (zero third-party dependencies) implementing OAuth PKCE/JWK, ECDH-ES JWE decryption, Sync 1.5 Hawk signing, AES-256-CBC/HMAC-SHA256 BSO decryption, and `tabs` record parsing, with unit tests against Mozilla's official test vectors.
-- `App/` — Universal SwiftUI app for iPhone (grouped list) and iPad (`NavigationSplitView` by device), with search, pull-to-refresh, QR scanner, and Safari handoff.
-- `Design/` — App icon artwork as SVG (default, dark, and tinted appearances). The PNGs in `App/Resources/Assets.xcassets` and the rounded preview above are exported from these.
-- `FirefoxSyncTabs.xcodeproj` — Ready-to-open Xcode project (generated from `project.yml`).
+## Building
 
-## Run on your iPhone or iPad (free Apple ID)
+Requires Xcode and iOS 17.0 or later. A free Apple ID is sufficient to install on your own device.
 
-1. Open `FirefoxSyncTabs.xcodeproj` in Xcode on your MacBook.
-2. Select the `FirefoxSyncTabs` target → **Signing & Capabilities** → pick your Apple ID under **Team**, and change the **Bundle Identifier** to something unique (for example `com.yourname.FirefoxSyncTabs`).
-   - To keep your team out of the project file, put it in `Config/Local.xcconfig` instead, which git ignores: `DEVELOPMENT_TEAM = YOURTEAMID`.
-3. Plug in your iPhone or iPad, select it as the run destination, and press **Run** (`⌘R`).
-   - On first install, trust your developer profile in **Settings → General → VPN & Device Management** (and enable **Developer Mode** under **Settings → Privacy & Security** if prompted).
-4. In the app, tap **Pair with QR Code** (and visit `firefox.com/pair` in Firefox on your MacBook) or **Sign in with Mozilla Account**.
+1. Set your signing team by creating `Config/Local.xcconfig` (git-ignored):
+   ```xcconfig
+   DEVELOPMENT_TEAM = YOUR_TEAM_ID
+   ```
+   Alternatively, open `FirefoxSyncTabs.xcodeproj` and choose your team under **Signing & Capabilities**, updating the **Bundle Identifier** if needed.
+2. Select your iPhone or iPad and run (`⌘R`). If installing with a personal team for the first time, enable **Developer Mode** in **Settings → Privacy & Security** and trust your developer profile under **Settings → General → VPN & Device Management**.
 
-## Run unit tests
+To run the `FirefoxSyncCore` test suite, which validates the cryptographic and protocol implementation against Mozilla's test vectors:
 
 ```sh
 swift test --package-path Packages/FirefoxSyncCore
 ```
+
+## Account Access & Scope
+
+FF Tabs only reads `crypto/keys`, `tabs`, and `clients`; it never modifies `tabs` or other synced user collections. On sign-in, it registers its own FxA device and `clients` entry so desktop Firefox enables frequent tab syncing even when no other mobile client is connected. Signing out deletes both records.
+
+Two protocol constraints to keep in mind:
+
+- Mozilla's `oldsync` OAuth scope issues a single root key (`kSync`), which technically grants access to all Sync 1.5 collections rather than tabs alone.
+- Sign-in uses Firefox for iOS's public OAuth client ID. This project is intended strictly for personal builds, not redistribution.
