@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
 
     private let client = FirefoxSyncClient()
     private let store = KeychainCredentialsStore()
+    private let tabsCache = TabsCacheStore()
     private var sessionGeneration: UInt64 = 0
     private var lastTabsCollectionModified: Double?
     private var isForegroundSyncActive = false
@@ -62,6 +63,13 @@ final class AppModel: ObservableObject {
         }
         do {
             credentials = try store.load()
+            if credentials != nil, let cached = tabsCache.load() {
+                devices = cached.devices
+                lastSyncedAt = cached.lastSyncedAt
+                lastTabsCollectionModified = cached.lastTabsCollectionModified
+            } else {
+                tabsCache.delete()
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -149,7 +157,10 @@ final class AppModel: ObservableObject {
             }
             isDemoMode = false
             searchText = ""
+            devices = []
+            lastSyncedAt = nil
             lastTabsCollectionModified = nil
+            tabsCache.delete()
             credentials = creds
             if let previousRefreshToken, previousRefreshToken != creds.refreshToken {
                 await revokeOrQueue(previousRefreshToken)
@@ -239,9 +250,23 @@ final class AppModel: ObservableObject {
                 lastTabsCollectionModified = tabsMod
             }
             if !result.didSkipUnchanged {
-                devices = result.devices
+                if devices.isEmpty {
+                    devices = result.devices
+                } else {
+                    withAnimation(.snappy) {
+                        devices = result.devices
+                    }
+                }
             }
-            lastSyncedAt = Date()
+            let syncedAt = Date()
+            lastSyncedAt = syncedAt
+            tabsCache.save(
+                CachedTabsSnapshot(
+                    devices: devices,
+                    lastSyncedAt: syncedAt,
+                    lastTabsCollectionModified: lastTabsCollectionModified
+                )
+            )
             if silent {
                 errorMessage = nil
             }
@@ -251,6 +276,7 @@ final class AppModel: ObservableObject {
             stopForegroundPolling()
             await client.clearCachedSession()
             try? store.delete()
+            tabsCache.delete()
             self.credentials = nil
             devices = []
             lastSyncedAt = nil
@@ -292,6 +318,7 @@ final class AppModel: ObservableObject {
         } catch {
             keychainError = error.localizedDescription
         }
+        tabsCache.delete()
 
         credentials = nil
         devices = []

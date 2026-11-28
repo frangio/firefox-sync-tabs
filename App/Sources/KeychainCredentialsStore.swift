@@ -16,6 +16,49 @@ enum KeychainStoreError: Error, LocalizedError {
     }
 }
 
+struct CachedTabsSnapshot: Codable, Sendable {
+    let devices: [SyncedDeviceTabs]
+    let lastSyncedAt: Date?
+    let lastTabsCollectionModified: Double?
+}
+
+struct TabsCacheStore: Sendable {
+    private static let fileName = "cached-tabs.json"
+
+    private func cacheFileURL() -> URL? {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return caches.appendingPathComponent(Self.fileName, isDirectory: false)
+    }
+
+    func load() -> CachedTabsSnapshot? {
+        guard let url = cacheFileURL(),
+              let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(CachedTabsSnapshot.self, from: data)
+    }
+
+    func save(_ snapshot: CachedTabsSnapshot) {
+        guard let url = cacheFileURL() else { return }
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(snapshot)
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch {
+            // Cache persistence is best-effort; never block sync.
+        }
+    }
+
+    func delete() {
+        guard let url = cacheFileURL() else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
 struct KeychainCredentialsStore: Sendable {
     private let account = "mozilla-sync-credentials"
     private let pendingRevocationsAccount = "mozilla-sync-pending-revocations"

@@ -515,5 +515,40 @@ final class FirefoxSyncCoreTests: XCTestCase {
         let legacyDevice = try XCTUnwrap(TabsBSODecoder.decryptDeviceTabs(bso: legacyBSO, tabsKeyBundle: keyBundle))
         XCTAssertEqual(legacyDevice.windows.count, 1)
         XCTAssertEqual(legacyDevice.windows[0].tabs.map(\.title), ["Newer", "Older"])
+
+        // Tab IDs stay stable when `lastUsed` reorders the incoming wire array, and
+        // duplicate URLs in the same window still get distinct IDs.
+        let tabsJSONReordered = """
+        {
+          "id": "desktop-1",
+          "clientName": "MacBook Pro",
+          "windows": {
+            "window-0": { "id": "window-0", "index": 1, "lastUsed": 0 },
+            "window-1": { "id": "window-1", "index": 2, "lastUsed": 0 }
+          },
+          "tabs": [
+            { "title": "Win1 First", "urlHistory": ["https://win1-first.example/"], "lastUsed": 900, "windowId": "window-0", "pinned": true },
+            { "title": "Win1 Second", "urlHistory": ["https://win1-second.example/"], "lastUsed": 800, "windowId": "window-0", "index": 1 },
+            { "title": "Win1 Third", "urlHistory": ["https://win1-third.example/"], "lastUsed": 700, "windowId": "window-0", "index": 2 },
+            { "title": "Win1 Dup", "urlHistory": ["https://win1-second.example/"], "lastUsed": 650, "windowId": "window-0", "index": 3 },
+            { "title": "Win2 First", "urlHistory": ["https://win2-first.example/"], "lastUsed": 600, "windowId": "window-1" },
+            { "title": "Win2 Second", "urlHistory": ["https://win2-second.example/"], "lastUsed": 550, "windowId": "window-1", "index": 1 }
+          ]
+        }
+        """
+        let reorderedEncrypted = try keyBundle.encrypt(Data(tabsJSONReordered.utf8), iv: Data(0..<16))
+        let reorderedPayload = String(data: try JSONEncoder().encode(reorderedEncrypted), encoding: .utf8)!
+        let reorderedBSO = SyncBSO(id: "desktop-1", modified: 1_760_000_010, payload: reorderedPayload)
+        let reorderedDevice = try XCTUnwrap(TabsBSODecoder.decryptDeviceTabs(bso: reorderedBSO, tabsKeyBundle: keyBundle))
+
+        XCTAssertEqual(
+            Array(reorderedDevice.windows[0].tabs.prefix(3).map(\.id)),
+            device.windows[0].tabs.map(\.id)
+        )
+        XCTAssertEqual(
+            reorderedDevice.windows[1].tabs.map(\.id),
+            device.windows[1].tabs.map(\.id)
+        )
+        XCTAssertNotEqual(reorderedDevice.windows[0].tabs[1].id, reorderedDevice.windows[0].tabs[3].id)
     }
 }

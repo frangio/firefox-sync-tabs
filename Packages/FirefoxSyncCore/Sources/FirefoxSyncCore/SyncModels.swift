@@ -454,7 +454,7 @@ public enum TabsBSODecoder {
             }
 
             let tab = SyncedTab(
-                id: "\(record.id)#\(index)#\(firstURLString)",
+                id: "",
                 title: sanitizeDisplayText(entry.title ?? ""),
                 url: url,
                 iconURL: entry.icon.flatMap { validatedIconURL(from: $0) },
@@ -468,7 +468,7 @@ public enum TabsBSODecoder {
             parsedTabs.append((offset: index, tab: tab))
         }
 
-        let windows = organizeIntoWindows(parsedTabs: parsedTabs, rawWindows: rawWindows)
+        let windows = organizeIntoWindows(recordID: record.id, parsedTabs: parsedTabs, rawWindows: rawWindows)
 
         let sanitizedClientName = sanitizeDisplayText(record.clientName ?? "")
         let clientName = sanitizedClientName.isEmpty ? "Firefox Device" : sanitizedClientName
@@ -482,6 +482,7 @@ public enum TabsBSODecoder {
     }
 
     private static func organizeIntoWindows(
+        recordID: String,
         parsedTabs: [(offset: Int, tab: SyncedTab)],
         rawWindows: [String: RawTabWindow]
     ) -> [SyncedWindow] {
@@ -489,7 +490,11 @@ public enum TabsBSODecoder {
 
         let hasWindowIDs = parsedTabs.contains { $0.tab.windowID != nil }
         guard hasWindowIDs else {
-            return [SyncedWindow(id: "default", index: 1, tabs: sortTabsInWindow(parsedTabs))]
+            return [SyncedWindow(
+                id: "default",
+                index: 1,
+                tabs: assignStableIDs(recordID: recordID, windowID: "default", tabs: sortTabsInWindow(parsedTabs))
+            )]
         }
 
         var buckets: [String: [(offset: Int, tab: SyncedTab)]] = [:]
@@ -527,7 +532,7 @@ public enum TabsBSODecoder {
                 SyncedWindow(
                     id: windowID,
                     index: position + 1,
-                    tabs: sortTabsInWindow(items)
+                    tabs: assignStableIDs(recordID: recordID, windowID: windowID, tabs: sortTabsInWindow(items))
                 )
             )
         }
@@ -536,11 +541,34 @@ public enum TabsBSODecoder {
                 SyncedWindow(
                     id: "other",
                     index: result.count + 1,
-                    tabs: sortTabsInWindow(ungrouped)
+                    tabs: assignStableIDs(recordID: recordID, windowID: "other", tabs: sortTabsInWindow(ungrouped))
                 )
             )
         }
         return result
+    }
+
+    /// Assigns deterministic per-window IDs after tabs are in display order so SwiftUI
+    /// preserves row identity across syncs even when `lastUsed` order changes.
+    private static func assignStableIDs(recordID: String, windowID: String, tabs: [SyncedTab]) -> [SyncedTab] {
+        var countsByURL: [String: Int] = [:]
+        return tabs.map { tab in
+            let urlKey = tab.url.absoluteString
+            let occurrence = countsByURL[urlKey, default: 0]
+            countsByURL[urlKey] = occurrence + 1
+            return SyncedTab(
+                id: "\(recordID)#\(windowID)#\(urlKey)#\(occurrence)",
+                title: tab.title,
+                url: tab.url,
+                iconURL: tab.iconURL,
+                lastUsed: tab.lastUsed,
+                isInactive: tab.isInactive,
+                isPinned: tab.isPinned,
+                tabGroupName: tab.tabGroupName,
+                windowID: tab.windowID,
+                tabIndex: tab.tabIndex
+            )
+        }
     }
 
     private static func sortTabsInWindow(_ items: [(offset: Int, tab: SyncedTab)]) -> [SyncedTab] {

@@ -79,62 +79,62 @@ struct ContentView: View {
                 }
             }
 
-            if devices.isEmpty {
-                Section {
-                    if model.isLoadingTabs {
-                        HStack(spacing: 12) {
-                            ProgressView()
-                            Text("Syncing tabs from Mozilla…")
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 12)
-                    } else if !model.searchText.isEmpty {
-                        ContentUnavailableView.search(text: model.searchText)
-                    } else {
-                        ContentUnavailableView(
-                            "No Synced Tabs",
-                            systemImage: "macwindow.on.rectangle",
-                            description: Text("Make sure Open Tabs sync is enabled in Firefox on your MacBook, then pull to refresh.")
-                        )
-                    }
-                }
-            } else {
-                ForEach(devices) { device in
-                    let windowCount = device.windows.count
+            ForEach(devices) { device in
+                let windowCount = device.windows.count
 
-                    ForEach(Array(device.windows.enumerated()), id: \.element.id) { offset, window in
-                        Section {
-                            ForEach(window.tabs) { tab in
-                                TabRowView(tab: tab)
-                            }
-                        } header: {
-                            // Mirrors TabRowView: a 26pt icon column and 12pt spacing,
-                            // so the device name lines up with the tab titles.
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Image(systemName: deviceSymbol(for: device.clientName))
-                                    .frame(width: 26)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    if windowCount > 1 {
-                                        Text("\(device.clientName) \(windowNumberText(offset + 1))")
-                                    } else {
-                                        Text(device.clientName)
-                                    }
-                                    if let modified = device.modifiedAt {
-                                        Text("Synced \(RelativeTime.string(for: modified))")
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
-                                    }
+                ForEach(Array(device.windows.enumerated()), id: \.element.id) { offset, window in
+                    Section {
+                        ForEach(window.tabs) { tab in
+                            TabRowView(tab: tab)
+                        }
+                    } header: {
+                        // Mirrors TabRowView: a 26pt icon column and 12pt spacing,
+                        // so the device name lines up with the tab titles.
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Image(systemName: deviceSymbol(for: device.clientName))
+                                .frame(width: 26)
+                            VStack(alignment: .leading, spacing: 2) {
+                                if windowCount > 1 {
+                                    Text("\(device.clientName) \(windowNumberText(offset + 1))")
+                                } else {
+                                    Text(device.clientName)
+                                }
+                                if let modified = device.modifiedAt {
+                                    Text("Synced \(RelativeTime.string(for: modified))")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
                                 }
                             }
                         }
-                        .headerProminence(.increased)
                     }
+                    .headerProminence(.increased)
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .overlay {
+            if devices.isEmpty {
+                if model.isLoadingTabs {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .controlSize(.regular)
+                        Text("Syncing tabs…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                } else if !model.searchText.isEmpty {
+                    ContentUnavailableView.search(text: model.searchText)
+                } else {
+                    ContentUnavailableView(
+                        "No Synced Tabs",
+                        systemImage: "macwindow.on.rectangle",
+                        description: Text("Make sure Open Tabs sync is enabled in Firefox on your MacBook, then pull to refresh.")
+                    )
+                }
+            }
+        }
         .refreshable {
-            await model.refreshTabs()
+            await model.refreshTabs(forceFullFetch: true, silent: !devices.isEmpty)
         }
     }
 
