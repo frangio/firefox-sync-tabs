@@ -422,23 +422,26 @@ public actor FirefoxSyncClient {
     }
 
     private let config: FxAConfig
-    private let session: URLSession
+    private let injectedSession: URLSession?
+    // Created lazily on the actor's executor: building a URLSession performs I/O, and the
+    // initializer runs synchronously on the caller's thread (often the main actor).
+    private lazy var session: URLSession = injectedSession ?? Self.makeDefaultSession()
     private var clockSkewSeconds: Int64 = 0
     private var cachedStorage: CachedStorageSession?
 
     public init(config: FxAConfig = .firefoxIOS, session: URLSession? = nil) {
         self.config = config
-        if let session {
-            self.session = session
-        } else {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.httpShouldSetCookies = false
-            configuration.httpCookieAcceptPolicy = .never
-            configuration.urlCache = nil
-            configuration.urlCredentialStorage = nil
-            configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-            self.session = URLSession(configuration: configuration, delegate: NoRedirectSessionDelegate(), delegateQueue: nil)
-        }
+        self.injectedSession = session
+    }
+
+    private static func makeDefaultSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        return URLSession(configuration: configuration, delegate: NoRedirectSessionDelegate(), delegateQueue: nil)
     }
 
     public func completeOAuthFlow(
