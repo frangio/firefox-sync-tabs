@@ -202,13 +202,17 @@ final class AppModel: ObservableObject {
     func syncOnOpen() async {
         let hasCachedTabs = !devices.isEmpty
         if hasCachedTabs {
-            isSyncingOnOpen = true
-            syncOnOpenError = nil
+            withAnimation {
+                isSyncingOnOpen = true
+                syncOnOpenError = nil
+            }
         }
         let error = await refreshTabs(forceFullFetch: !hasCachedTabs, silent: hasCachedTabs)
-        isSyncingOnOpen = false
-        if hasCachedTabs, credentials != nil {
-            syncOnOpenError = error
+        withAnimation {
+            isSyncingOnOpen = false
+            if hasCachedTabs, credentials != nil {
+                syncOnOpenError = error
+            }
         }
     }
 
@@ -290,7 +294,9 @@ final class AppModel: ObservableObject {
             if silent {
                 errorMessage = nil
             }
-            syncOnOpenError = nil
+            if syncOnOpenError != nil {
+                withAnimation { syncOnOpenError = nil }
+            }
             return nil
         } catch let error as FxAClientError where isUnauthorized(error) {
             guard generation == sessionGeneration else { return nil }
