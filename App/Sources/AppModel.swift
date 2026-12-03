@@ -43,22 +43,6 @@ final class AppModel: ObservableObject {
     private var foregroundPollingTask: Task<Void, Never>?
     private static let foregroundPollIntervalSeconds: UInt64 = 10
 
-    private static var currentLocalDeviceInfo: LocalDeviceInfo {
-        let isPad = UIDevice.current.userInterfaceIdiom == .pad
-        let modelLabel = isPad ? "iPad" : "iPhone"
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-        let bundleID = Bundle.main.bundleIdentifier ?? "net.frangio.FirefoxSyncTabs"
-        return LocalDeviceInfo(
-            name: "FF Tabs (\(modelLabel))",
-            type: isPad ? "tablet" : "mobile",
-            formFactor: isPad ? "tablet" : "phone",
-            os: "iOS",
-            appPackage: bundleID,
-            application: "FF Tabs",
-            version: version
-        )
-    }
-
     init() {
         store.clearStaleCredentialsOnFreshInstall()
         if ProcessInfo.processInfo.arguments.contains("--demo") {
@@ -239,7 +223,10 @@ final class AppModel: ObservableObject {
         do {
             let result = try await client.fetchSyncedTabs(
                 credentials: credentials,
-                localDevice: Self.currentLocalDeviceInfo,
+                localDevice: LocalDeviceInfo(
+                    application: "FF Tabs",
+                    isTablet: UIDevice.current.userInterfaceIdiom == .pad
+                ),
                 knownTabsCollectionModified: forceFullFetch ? nil : lastTabsCollectionModified
             )
             guard generation == sessionGeneration else { return nil }
@@ -250,12 +237,12 @@ final class AppModel: ObservableObject {
             if let tabsMod = result.tabsCollectionModified {
                 lastTabsCollectionModified = tabsMod
             }
-            if !result.didSkipUnchanged {
+            if let fetched = result.devices {
                 if devices.isEmpty {
-                    devices = result.devices
+                    devices = fetched
                 } else {
                     withAnimation(.snappy) {
-                        devices = result.devices
+                        devices = fetched
                     }
                 }
             }
@@ -275,7 +262,7 @@ final class AppModel: ObservableObject {
                 withAnimation { syncOnOpenError = nil }
             }
             return nil
-        } catch let error as FxAClientError where isUnauthorized(error) {
+        } catch let error as FxAClientError where error == .unauthorized {
             guard generation == sessionGeneration else { return nil }
             sessionGeneration &+= 1
             stopForegroundPolling()
@@ -325,17 +312,10 @@ final class AppModel: ObservableObject {
         isSigningOut = true
         defer { isSigningOut = false }
 
-        let currentCredentials = credentials
-        if let currentCredentials {
-            await client.deleteSyncClientRecord(credentials: currentCredentials)
-        }
-
-        let tokenToRevoke = currentCredentials?.refreshToken
         var revocationWarning: String?
-        if let tokenToRevoke {
-            let revoked = await client.destroyRefreshToken(tokenToRevoke)
-            if !revoked {
-                enqueuePendingRevocation(tokenToRevoke)
+        if let credentials {
+            await client.deleteSyncClientRecord(credentials: credentials)
+            if !(await revokeOrQueue(credentials.refreshToken)) {
                 revocationWarning = "Signed out on this device, but couldn't reach Mozilla to revoke the session. It will retry automatically next time you're online, or you can remove this device at accounts.firefox.com/settings."
             }
         }
@@ -366,16 +346,14 @@ final class AppModel: ObservableObject {
         sessionGeneration &+= 1
         let now = Date()
 
-        func tab(_ id: String, _ title: String, _ url: String, icon: String? = nil, minutesAgo: Double, pinned: Bool = false, index: Int) -> SyncedTab {
+        func tab(_ id: String, _ title: String, _ url: String, icon: String? = nil, minutesAgo: Double, pinned: Bool = false) -> SyncedTab {
             SyncedTab(
                 id: id,
                 title: title,
                 url: URL(string: url)!,
                 iconURL: icon.flatMap(URL.init(string:)),
                 lastUsed: now.addingTimeInterval(-minutesAgo * 60),
-                isPinned: pinned,
-                windowID: "window-0",
-                tabIndex: index
+                isPinned: pinned
             )
         }
 
@@ -385,12 +363,12 @@ final class AppModel: ObservableObject {
                 clientName: "Home",
                 modifiedAt: now.addingTimeInterval(-120),
                 windows: [
-                    SyncedWindow(id: "window-0", index: 1, tabs: [
-                        tab("1", "Gmail", "https://mail.google.com/", minutesAgo: 1, pinned: true, index: 0),
-                        tab("2", "YouTube", "https://www.youtube.com/", minutesAgo: 4, index: 1),
-                        tab("3", "Reddit - The heart of the internet", "https://www.reddit.com/", minutesAgo: 9, index: 2),
-                        tab("4", "Wikipedia, the free encyclopedia", "https://en.wikipedia.org/wiki/Main_Page", minutesAgo: 25, index: 3),
-                        tab("5", "Yahoo Finance - Stock Market Live, Quotes, Business & Finance News", "https://finance.yahoo.com/", minutesAgo: 40, index: 4),
+                    SyncedWindow(id: "window-0", tabs: [
+                        tab("1", "Gmail", "https://mail.google.com/", minutesAgo: 1, pinned: true),
+                        tab("2", "YouTube", "https://www.youtube.com/", minutesAgo: 4),
+                        tab("3", "Reddit - The heart of the internet", "https://www.reddit.com/", minutesAgo: 9),
+                        tab("4", "Wikipedia, the free encyclopedia", "https://en.wikipedia.org/wiki/Main_Page", minutesAgo: 25),
+                        tab("5", "Yahoo Finance - Stock Market Live, Quotes, Business & Finance News", "https://finance.yahoo.com/", minutesAgo: 40),
                     ]),
                 ]
             ),
@@ -399,12 +377,12 @@ final class AppModel: ObservableObject {
                 clientName: "Office",
                 modifiedAt: now.addingTimeInterval(-5400),
                 windows: [
-                    SyncedWindow(id: "window-0", index: 1, tabs: [
-                        tab("6", "Google Docs", "https://docs.google.com/document/", icon: "https://ssl.gstatic.com/docs/documents/images/docs-favicon-2026-v2.ico", minutesAgo: 90, pinned: true, index: 0),
-                        tab("7", "Y Combinator", "https://www.ycombinator.com/", minutesAgo: 95, index: 1),
-                        tab("8", "Claude", "https://claude.ai/new", minutesAgo: 100, index: 2),
-                        tab("9", "Array.prototype.map() - JavaScript | MDN", "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map", minutesAgo: 120, index: 3),
-                        tab("10", "GitHub", "https://github.com/", minutesAgo: 180, index: 4),
+                    SyncedWindow(id: "window-0", tabs: [
+                        tab("6", "Google Docs", "https://docs.google.com/document/", icon: "https://ssl.gstatic.com/docs/documents/images/docs-favicon-2026-v2.ico", minutesAgo: 90, pinned: true),
+                        tab("7", "Y Combinator", "https://www.ycombinator.com/", minutesAgo: 95),
+                        tab("8", "Claude", "https://claude.ai/new", minutesAgo: 100),
+                        tab("9", "Array.prototype.map() - JavaScript | MDN", "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map", minutesAgo: 120),
+                        tab("10", "GitHub", "https://github.com/", minutesAgo: 180),
                     ]),
                 ]
             ),
@@ -413,19 +391,18 @@ final class AppModel: ObservableObject {
         lastSyncedAt = now
     }
 
-    private func revokeOrQueue(_ refreshToken: String) async {
+    /// Revokes the refresh token, or queues it for `retryPendingRevocations` when that fails.
+    /// Returns whether it was revoked.
+    @discardableResult
+    private func revokeOrQueue(_ refreshToken: String) async -> Bool {
         let revoked = await client.destroyRefreshToken(refreshToken)
         if !revoked {
-            enqueuePendingRevocation(refreshToken)
+            let pending = store.loadPendingRevocations()
+            if !pending.contains(refreshToken) {
+                try? store.savePendingRevocations(pending + [refreshToken])
+            }
         }
-    }
-
-    private func enqueuePendingRevocation(_ refreshToken: String) {
-        var existing = store.loadPendingRevocations()
-        if !existing.contains(refreshToken) {
-            existing.append(refreshToken)
-            try? store.savePendingRevocations(existing)
-        }
+        return revoked
     }
 
     private func retryPendingRevocations() async {
@@ -440,11 +417,6 @@ final class AppModel: ObservableObject {
         }
         try? store.savePendingRevocations(remaining)
     }
-
-    private func isUnauthorized(_ error: FxAClientError) -> Bool {
-        if case .unauthorized = error { return true }
-        return false
-    }
 }
 
 private extension SyncedDeviceTabs {
@@ -456,7 +428,7 @@ private extension SyncedDeviceTabs {
             modifiedAt: modifiedAt,
             windows: windows.compactMap { window in
                 let tabs = window.tabs.filter(isIncluded)
-                return tabs.isEmpty ? nil : SyncedWindow(id: window.id, index: window.index, tabs: tabs)
+                return tabs.isEmpty ? nil : SyncedWindow(id: window.id, tabs: tabs)
             },
             closeTabsDeviceID: closeTabsDeviceID
         )

@@ -1,21 +1,10 @@
 import CryptoKit
 import Foundation
 
-enum CloseTabsCommandError: Error, LocalizedError, Equatable {
-    case unsupportedDevice
-    case mismatchedKeys
-    case invalidCommandKeys
-
-    var errorDescription: String? {
-        switch self {
-        case .unsupportedDevice:
-            return "This device can't close tabs remotely. Update Firefox on it and try again."
-        case .mismatchedKeys:
-            return "This device's Sync keys are out of date. Open Firefox on it and try again."
-        case .invalidCommandKeys:
-            return "This device advertised invalid close-tab keys."
-        }
-    }
+enum CloseTabsCommandError: String, LocalizedError {
+    case unsupportedDevice = "This device can't close tabs remotely. Update Firefox on it and try again."
+    case mismatchedKeys = "This device's Sync keys are out of date. Open Firefox on it and try again."
+    case invalidCommandKeys = "This device advertised invalid close-tab keys."
 }
 
 /// The Mozilla Accounts "close tabs" device command (`close-uri/v1`), which Firefox 133+
@@ -48,7 +37,7 @@ enum CloseTabsCommand {
         ephemeralKey: P256.KeyAgreement.PrivateKey = P256.KeyAgreement.PrivateKey(),
         salt: Data? = nil
     ) throws -> [String: String] {
-        let bundle = try JSONDecoder().decode(CommandKeysBundle.self, from: Data(commandKeys.utf8))
+        let bundle: CommandKeysBundle = try Data(commandKeys.utf8).decodedJSON()
         // The bundle's kid is the hex of the fingerprint half of our "<timestamp>-<b64url>" kid.
         guard let fingerprint = syncKey.kid.split(separator: "-", maxSplits: 1).dropFirst().first,
               let expected = Base64URL.decode(String(fingerprint)),
@@ -60,7 +49,7 @@ enum CloseTabsCommand {
             ivBase64: bundle.IV,
             hmacHex: bundle.hmac
         )
-        let keys = try JSONDecoder().decode(CommandPublicKeys.self, from: plaintext)
+        let keys: CommandPublicKeys = try plaintext.decodedJSON()
         guard let publicKeyData = Base64URL.decode(keys.publicKey),
               let receiverKey = try? P256.KeyAgreement.PublicKey(x963Representation: publicKeyData),
               let authSecret = Base64URL.decode(keys.authSecret), authSecret.count == 16 else {

@@ -48,13 +48,7 @@ private struct FxAWebView: UIViewRepresentable {
     let onError: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(
-            mode: mode,
-            isLoading: $isLoading,
-            currentHost: $currentHost,
-            onComplete: onComplete,
-            onError: onError
-        )
+        Coordinator(self)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -92,28 +86,13 @@ private struct FxAWebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
-        private let mode: SignInMode
-        private let isLoading: Binding<Bool>
-        private let currentHost: Binding<String>
-        private let onComplete: (String, String, FxAPendingOAuthFlow) -> Void
-        private let onError: (String) -> Void
-
+        private let parent: FxAWebView
         private var pendingFlow: FxAPendingOAuthFlow?
         private var isPairingV2 = false
         private var completed = false
 
-        init(
-            mode: SignInMode,
-            isLoading: Binding<Bool>,
-            currentHost: Binding<String>,
-            onComplete: @escaping (String, String, FxAPendingOAuthFlow) -> Void,
-            onError: @escaping (String) -> Void
-        ) {
-            self.mode = mode
-            self.isLoading = isLoading
-            self.currentHost = currentHost
-            self.onComplete = onComplete
-            self.onError = onError
+        init(_ parent: FxAWebView) {
+            self.parent = parent
         }
 
         @MainActor
@@ -121,33 +100,32 @@ private struct FxAWebView: UIViewRepresentable {
             do {
                 let flow = try FxAPendingOAuthFlow()
                 pendingFlow = flow
-                switch mode {
+                switch parent.mode {
                 case .email:
-                    let url = try flow.authorizationURL()
-                    webView.load(URLRequest(url: url))
+                    webView.load(URLRequest(url: flow.authorizationURL()))
                 case .pairing(let scannedURL):
                     let (url, isV2) = try flow.pairingWebViewURL(from: scannedURL)
                     isPairingV2 = isV2
                     webView.load(URLRequest(url: url))
                 }
             } catch {
-                onError(error.localizedDescription)
+                parent.onError(error.localizedDescription)
             }
         }
 
         // MARK: - WKNavigationDelegate
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            isLoading.wrappedValue = true
+            parent.isLoading = true
         }
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-            currentHost.wrappedValue = webView.url?.host ?? ""
+            parent.currentHost = webView.url?.host ?? ""
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            isLoading.wrappedValue = false
-            currentHost.wrappedValue = webView.url?.host ?? ""
+            parent.isLoading = false
+            parent.currentHost = webView.url?.host ?? ""
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -159,12 +137,12 @@ private struct FxAWebView: UIViewRepresentable {
         }
 
         private func navigationFailed(_ error: Error) {
-            isLoading.wrappedValue = false
+            parent.isLoading = false
             let nsError = error as NSError
             if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
                 return
             }
-            onError(error.localizedDescription)
+            parent.onError(error.localizedDescription)
         }
 
         private static let allowedSignInHosts: Set<String> = [
@@ -224,63 +202,41 @@ private struct FxAWebView: UIViewRepresentable {
                 return
             }
 
-            let senderFrame = message.frameInfo
-
+            let reply: (messageID: Int, command: String, data: [String: Any])
             switch webChannelMessage {
             case .fxaStatus(let messageID):
-                let payload: [String: Any] = [
-                    "capabilities": [
-                        "choose_what_to_sync": false,
-                        "pairingVersion": 2,
-                        "engines": ["tabs"],
-                    ]
+                let capabilities: [String: Any] = [
+                    "choose_what_to_sync": false,
+                    "pairingVersion": 2,
+                    "engines": ["tabs"],
                 ]
-                sendReply(to: webView, in: senderFrame, messageID: messageID, command: "fxaccounts:fxa_status", data: payload)
+                reply = (messageID, "fxaccounts:fxa_status", ["capabilities": capabilities])
 
             case .canLinkAccount(let messageID):
-                sendReply(to: webView, in: senderFrame, messageID: messageID, command: "fxaccounts:can_link_account", data: ["ok": true])
+                reply = (messageID, "fxaccounts:can_link_account", ["ok": true])
 
             case .pairOAuthStart(let messageID):
-                if isPairingV2, let flow = pendingFlow {
-                    sendReply(
-                        to: webView,
-                        in: senderFrame,
-                        messageID: messageID,
-                        command: "fxaccounts:pair_oauth_start",
-                        data: flow.pairingStartParameters
-                    )
-                } else {
-                    sendReply(
-                        to: webView,
-                        in: senderFrame,
-                        messageID: messageID,
-                        command: "fxaccounts:pair_oauth_start",
-                        data: ["error": ["message": "Pairing OAuth flow is not active."]]
-                    )
-                }
+                let parameters: [String: Any]? = isPairingV2 ? pendingFlow?.pairingStartParameters : nil
+                reply = (
+                    messageID,
+                    "fxaccounts:pair_oauth_start",
+                    parameters ?? ["error": ["message": "Pairing OAuth flow is not active."]]
+                )
 
             case .oauthLogin(let code, let state):
-                guard !completed, let flow = pendingFlow else {
-                    return
+                if !completed, let flow = pendingFlow {
+                    completed = true
+                    parent.onComplete(code, state, flow)
                 }
-                completed = true
-                onComplete(code, state, flow)
+                return
             }
-        }
 
-        private func sendReply(
-            to webView: WKWebView,
-            in frame: WKFrameInfo,
-            messageID: Int,
-            command: String,
-            data: [String: Any]
-        ) {
             let envelope: [String: Any] = [
                 "id": "account_updates",
                 "message": [
-                    "messageId": messageID,
-                    "command": command,
-                    "data": data,
+                    "messageId": reply.messageID,
+                    "command": reply.command,
+                    "data": reply.data,
                 ],
             ]
             guard JSONSerialization.isValidJSONObject(envelope),
@@ -299,7 +255,7 @@ private struct FxAWebView: UIViewRepresentable {
             webView.callAsyncJavaScript(
                 script,
                 arguments: ["payload": jsonString],
-                in: frame,
+                in: message.frameInfo,
                 in: .page,
                 completionHandler: nil
             )

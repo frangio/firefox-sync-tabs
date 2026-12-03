@@ -25,12 +25,7 @@ actor FaviconLoader {
     private var inFlight: [URL: Task<UIImage?, Never>] = [:]
 
     private init() {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.httpCookieAcceptPolicy = .never
-        config.urlCache = nil
-        config.urlCredentialStorage = nil
-        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        let config = URLSessionConfiguration.stateless
         config.timeoutIntervalForRequest = 6
         config.timeoutIntervalForResource = 8
         self.session = URLSession(configuration: config, delegate: HTTPSOnlyRedirectDelegate(), delegateQueue: nil)

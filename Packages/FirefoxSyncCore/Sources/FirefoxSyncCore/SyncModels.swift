@@ -40,8 +40,6 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let lastUsed: Date?
     public let isPinned: Bool
     public let tabGroupName: String?
-    public let windowID: String?
-    public let tabIndex: Int?
 
     public init(
         id: String,
@@ -50,9 +48,7 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         iconURL: URL? = nil,
         lastUsed: Date?,
         isPinned: Bool = false,
-        tabGroupName: String? = nil,
-        windowID: String? = nil,
-        tabIndex: Int? = nil
+        tabGroupName: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -61,8 +57,6 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.lastUsed = lastUsed
         self.isPinned = isPinned
         self.tabGroupName = tabGroupName
-        self.windowID = windowID
-        self.tabIndex = tabIndex
     }
 
     public var displayTitle: String {
@@ -75,14 +69,13 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// One window's tabs in tab bar order. A device's windows are ordered most recently used first.
 public struct SyncedWindow: Identifiable, Codable, Equatable, Sendable {
     public let id: String
-    public let index: Int
     public let tabs: [SyncedTab]
 
-    public init(id: String, index: Int, tabs: [SyncedTab]) {
+    public init(id: String, tabs: [SyncedTab]) {
         self.id = id
-        self.index = index
         self.tabs = tabs
     }
 }
@@ -94,10 +87,6 @@ public struct SyncedDeviceTabs: Identifiable, Codable, Equatable, Sendable {
     public let windows: [SyncedWindow]
     /// The device's Mozilla Account device ID when it accepts the "close tabs" command, else `nil`.
     public internal(set) var closeTabsDeviceID: String?
-
-    public var tabs: [SyncedTab] {
-        windows.flatMap(\.tabs)
-    }
 
     public init(
         id: String,
@@ -122,70 +111,41 @@ struct FxADeviceRecord: Decodable, Equatable, Sendable {
     let availableCommands: [String: String]?
 }
 
-struct SyncClientRecord: Equatable, Sendable {
+/// Another device's entry in the Sync `clients` collection.
+struct SyncClientRecord: Decodable, Equatable, Sendable, SyncRecord {
     let id: String
-    let fxaDeviceID: String?
+    var fxaDeviceId: String?
+    var deleted: Bool?
 }
 
-public struct LocalDeviceInfo: Equatable, Sendable {
-    public let name: String
-    public let type: String
-    public let formFactor: String
-    public let os: String
-    public let appPackage: String
-    public let application: String
-    public let version: String
+/// This app's own entry in the Sync `clients` collection, which also names its Mozilla Account
+/// device. The app says what it is; the client fills in the IDs before uploading.
+public struct LocalDeviceInfo: Encodable, Sendable {
+    var id = ""
+    var fxaDeviceId = ""
+    let name: String
+    let type: String
+    let formfactor: String
+    let application: String
+    let os = "iOS"
+    let appPackage = Bundle.main.bundleIdentifier ?? ""
+    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    let commands: [String] = []
+    let protocols = ["1.5"]
 
-    public init(
-        name: String,
-        type: String,
-        formFactor: String,
-        os: String,
-        appPackage: String,
-        application: String,
-        version: String
-    ) {
-        self.name = name
-        self.type = type
-        self.formFactor = formFactor
-        self.os = os
-        self.appPackage = appPackage
+    public init(application: String, isTablet: Bool) {
         self.application = application
-        self.version = version
+        name = "\(application) (\(isTablet ? "iPad" : "iPhone"))"
+        type = isTablet ? "tablet" : "mobile"
+        formfactor = isTablet ? "tablet" : "phone"
     }
 }
 
 public struct SyncedTabsFetchResult: Equatable, Sendable {
-    public let devices: [SyncedDeviceTabs]
+    /// `nil` when the tabs collection has not changed since `knownTabsCollectionModified`.
+    public let devices: [SyncedDeviceTabs]?
     public let updatedCredentials: FxAAccountCredentials?
     public let tabsCollectionModified: Double?
-    public let didSkipUnchanged: Bool
-}
-
-struct OutgoingClientRecord: Encodable {
-    let id: String
-    let name: String
-    let type: String
-    let commands: [String]
-    let version: String
-    let protocols: [String]
-    let os: String
-    let appPackage: String
-    let application: String
-    let formfactor: String
-    let fxaDeviceId: String
-}
-
-struct OutgoingSyncBSO: Encodable {
-    let id: String
-    let payload: String
-    let ttl: Int
-}
-
-struct RawClientRecord: Decodable, SyncRecord {
-    let id: String
-    let fxaDeviceId: String?
-    let deleted: Bool?
 }
 
 enum ActiveDeviceFilter {
@@ -204,7 +164,7 @@ enum ActiveDeviceFilter {
         // Map Sync `clients` record IDs to their FxA device ID.
         var syncIDToFxAID: [String: String] = [:]
         for client in syncClients {
-            if let fxaID = client.fxaDeviceID, !fxaID.isEmpty {
+            if let fxaID = client.fxaDeviceId, !fxaID.isEmpty {
                 syncIDToFxAID[client.id] = fxaID
             }
         }
@@ -213,35 +173,22 @@ enum ActiveDeviceFilter {
         // stale duplicate Sync client records from reinstalls do not duplicate a device.
         var bestByFxAID: [String: SyncedDeviceTabs] = [:]
         for device in devices {
-            let matchedFxAID: String
-            if activeByFxAID[device.id] != nil {
-                matchedFxAID = device.id
-            } else if let mapped = syncIDToFxAID[device.id], activeByFxAID[mapped] != nil {
-                matchedFxAID = mapped
-            } else {
+            guard let fxaDevice = activeByFxAID[device.id]
+                ?? syncIDToFxAID[device.id].flatMap({ activeByFxAID[$0] }) else {
                 continue
             }
 
             var resolved = device
-            if let rawFxAName = activeByFxAID[matchedFxAID]?.name {
-                let sanitized = TabsBSODecoder.sanitizeDisplayText(rawFxAName)
-                if !sanitized.isEmpty {
-                    resolved.clientName = sanitized
-                }
+            if let name = TabsBSODecoder.sanitizeDisplayText(fxaDevice.name) {
+                resolved.clientName = name
             }
-            resolved.closeTabsDeviceID = activeByFxAID[matchedFxAID]?.availableCommands?[CloseTabsCommand.name] != nil
-                ? matchedFxAID
-                : nil
+            resolved.closeTabsDeviceID = fxaDevice.availableCommands?[CloseTabsCommand.name] != nil ? fxaDevice.id : nil
 
-            if let existing = bestByFxAID[matchedFxAID] {
-                let existingDate = existing.modifiedAt ?? .distantPast
-                let candidateDate = resolved.modifiedAt ?? .distantPast
-                if candidateDate > existingDate {
-                    bestByFxAID[matchedFxAID] = resolved
-                }
-            } else {
-                bestByFxAID[matchedFxAID] = resolved
+            if let existing = bestByFxAID[fxaDevice.id],
+               (existing.modifiedAt ?? .distantPast) >= (resolved.modifiedAt ?? .distantPast) {
+                continue
             }
+            bestByFxAID[fxaDevice.id] = resolved
         }
 
         return bestByFxAID.values.sorted { lhs, rhs in
@@ -277,42 +224,21 @@ struct RawTabEntry: Decodable {
     let title: String?
     let urlHistory: [String]?
     let icon: String?
-    let lastUsed: Int64?
+    let lastUsed: LenientInt?
     let pinned: Bool?
-    let index: Int?
+    let index: LenientInt?
     let tabGroupId: String?
     let windowId: String?
+}
 
-    enum CodingKeys: String, CodingKey {
-        case title
-        case urlHistory
-        case icon
-        case lastUsed
-        case pinned
-        case index
-        case tabGroupId
-        case windowId
-    }
+/// An integer that older Firefox clients occasionally serialized as a string.
+/// Anything else decodes as `nil` instead of failing the whole record.
+struct LenientInt: Decodable {
+    let value: Int64?
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        title = try container.decodeIfPresent(String.self, forKey: .title)
-        urlHistory = try container.decodeIfPresent([String].self, forKey: .urlHistory)
-        icon = try container.decodeIfPresent(String.self, forKey: .icon)
-        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
-        index = try? container.decodeIfPresent(Int.self, forKey: .index)
-        tabGroupId = try container.decodeIfPresent(String.self, forKey: .tabGroupId)
-        windowId = try container.decodeIfPresent(String.self, forKey: .windowId)
-
-        // Older Firefox clients occasionally serialized `lastUsed` as a string.
-        if let intVal = try? container.decodeIfPresent(Int64.self, forKey: .lastUsed) {
-            lastUsed = intVal
-        } else if let strVal = try? container.decodeIfPresent(String.self, forKey: .lastUsed),
-                  let parsed = Int64(strVal) {
-            lastUsed = parsed
-        } else {
-            lastUsed = nil
-        }
+        let container = try decoder.singleValueContainer()
+        value = (try? container.decode(Int64.self)) ?? (try? container.decode(String.self)).flatMap { Int64($0) }
     }
 }
 
@@ -325,15 +251,12 @@ enum TabsBSODecoder {
     }
 
     static func decryptClientRecord(bso: SyncBSO, clientsKeyBundle: SyncKeyBundle) throws -> SyncClientRecord? {
-        let record: RawClientRecord = try decryptRecord(bso, with: clientsKeyBundle)
-        if record.deleted == true {
-            return nil
-        }
-        return SyncClientRecord(
-            id: record.id,
-            fxaDeviceID: (record.fxaDeviceId?.isEmpty == false) ? record.fxaDeviceId : nil
-        )
+        let record: SyncClientRecord = try decryptRecord(bso, with: clientsKeyBundle)
+        return record.deleted == true ? nil : record
     }
+
+    /// A tab with what places it in its device: its position in the record, window, and tab bar index.
+    private typealias ParsedTab = (offset: Int, windowID: String?, index: Int64?, tab: SyncedTab)
 
     static func decryptDeviceTabs(bso: SyncBSO, tabsKeyBundle: SyncKeyBundle) throws -> SyncedDeviceTabs? {
         let record: RawTabsRecord = try decryptRecord(bso, with: tabsKeyBundle)
@@ -341,94 +264,56 @@ enum TabsBSODecoder {
             return nil
         }
 
-        let groups = record.tabGroups ?? [:]
-        let rawWindows = record.windows ?? [:]
-        var parsedTabs: [(offset: Int, tab: SyncedTab)] = []
-        for (index, entry) in (record.tabs ?? []).enumerated() {
-            let history = entry.urlHistory ?? []
-            guard let firstURLString = history.first,
-                  let url = webURL(from: firstURLString, schemes: ["http", "https"]) else {
+        var parsedTabs: [ParsedTab] = []
+        for (offset, entry) in (record.tabs ?? []).enumerated() {
+            guard let urlString = entry.urlHistory?.first,
+                  let url = webURL(from: urlString, schemes: ["http", "https"]) else {
                 continue
             }
-
-            let lastUsedDate: Date?
-            if let seconds = entry.lastUsed, seconds > 0 {
-                // Firefox desktop writes seconds since epoch; handle ms defensively if seen.
-                let normalizedSeconds = seconds > 10_000_000_000 ? Double(seconds) / 1000.0 : Double(seconds)
-                lastUsedDate = Date(timeIntervalSince1970: normalizedSeconds)
-            } else {
-                lastUsedDate = nil
+            // Firefox desktop writes seconds since epoch; handle ms defensively if seen.
+            let lastUsed = entry.lastUsed?.value.flatMap { seconds in
+                seconds <= 0 ? nil : Date(
+                    timeIntervalSince1970: seconds > 10_000_000_000 ? Double(seconds) / 1000 : Double(seconds)
+                )
             }
-
-            let groupName: String?
-            if let groupID = entry.tabGroupId, !groupID.isEmpty,
-               let rawGroup = groups[groupID]?.name {
-                let sanitized = sanitizeDisplayText(rawGroup)
-                groupName = sanitized.isEmpty ? nil : sanitized
-            } else {
-                groupName = nil
-            }
-
             let tab = SyncedTab(
                 id: "",
-                title: sanitizeDisplayText(entry.title ?? ""),
+                title: sanitizeDisplayText(entry.title) ?? "",
                 url: url,
                 iconURL: entry.icon.flatMap { webURL(from: $0, schemes: ["https"]) },
-                lastUsed: lastUsedDate,
+                lastUsed: lastUsed,
                 isPinned: entry.pinned ?? false,
-                tabGroupName: groupName,
-                windowID: (entry.windowId?.isEmpty == false) ? entry.windowId : nil,
-                tabIndex: entry.index
+                tabGroupName: sanitizeDisplayText(entry.tabGroupId.flatMap { record.tabGroups?[$0]?.name })
             )
-            parsedTabs.append((offset: index, tab: tab))
+            let windowID = entry.windowId.flatMap { $0.isEmpty ? nil : $0 }
+            parsedTabs.append((offset, windowID, entry.index?.value, tab))
         }
-
-        let windows = organizeIntoWindows(recordID: record.id, parsedTabs: parsedTabs, rawWindows: rawWindows)
-
-        let sanitizedClientName = sanitizeDisplayText(record.clientName ?? "")
-        let clientName = sanitizedClientName.isEmpty ? "Firefox Device" : sanitizedClientName
 
         return SyncedDeviceTabs(
             id: record.id,
-            clientName: clientName,
+            clientName: sanitizeDisplayText(record.clientName) ?? "Firefox Device",
             modifiedAt: bso.modified.map { Date(timeIntervalSince1970: $0) },
-            windows: windows
+            windows: organizeIntoWindows(recordID: record.id, parsedTabs: parsedTabs, rawWindows: record.windows ?? [:])
         )
     }
 
     private static func organizeIntoWindows(
         recordID: String,
-        parsedTabs: [(offset: Int, tab: SyncedTab)],
+        parsedTabs: [ParsedTab],
         rawWindows: [String: RawTabWindow]
     ) -> [SyncedWindow] {
-        guard !parsedTabs.isEmpty else { return [] }
-
-        let hasWindowIDs = parsedTabs.contains { $0.tab.windowID != nil }
-        guard hasWindowIDs else {
-            return [SyncedWindow(
-                id: "default",
-                index: 1,
-                tabs: assignStableIDs(recordID: recordID, windowID: "default", tabs: sortTabsInWindow(parsedTabs))
-            )]
-        }
-
-        var buckets: [String: [(offset: Int, tab: SyncedTab)]] = [:]
-        var ungrouped: [(offset: Int, tab: SyncedTab)] = []
-        for item in parsedTabs {
-            if let windowID = item.tab.windowID {
-                buckets[windowID, default: []].append(item)
-            } else {
-                ungrouped.append(item)
-            }
-        }
+        // Tabs without a window share one, listed last: "default" when no tab has a window.
+        let buckets = Dictionary(grouping: parsedTabs) { $0.windowID }
+        let fallbackID = buckets.keys.contains { $0 != nil } ? "other" : "default"
 
         // Order windows by Firefox's window index (lower = more recently used), falling back
         // to the most recently used tab in the window when window metadata is absent.
         let sortedWindowIDs = buckets.keys.sorted { lhsID, rhsID in
-            let lhsMeta = rawWindows[lhsID]
-            let rhsMeta = rawWindows[rhsID]
-            let lhsIndex = lhsMeta.map { $0.index ?? 0 } ?? Int.max
-            let rhsIndex = rhsMeta.map { $0.index ?? 0 } ?? Int.max
+            guard let lhsID, let rhsID else {
+                return lhsID != nil
+            }
+            let lhsIndex = rawWindows[lhsID].map { $0.index ?? 0 } ?? Int.max
+            let rhsIndex = rawWindows[rhsID].map { $0.index ?? 0 } ?? Int.max
             if lhsIndex != rhsIndex {
                 return lhsIndex < rhsIndex
             }
@@ -440,27 +325,13 @@ enum TabsBSODecoder {
             return lhsID.localizedStandardCompare(rhsID) == .orderedAscending
         }
 
-        var result: [SyncedWindow] = []
-        for (position, windowID) in sortedWindowIDs.enumerated() {
-            guard let items = buckets[windowID], !items.isEmpty else { continue }
-            result.append(
-                SyncedWindow(
-                    id: windowID,
-                    index: position + 1,
-                    tabs: assignStableIDs(recordID: recordID, windowID: windowID, tabs: sortTabsInWindow(items))
-                )
+        return sortedWindowIDs.map { key in
+            let windowID = key ?? fallbackID
+            return SyncedWindow(
+                id: windowID,
+                tabs: assignStableIDs(recordID: recordID, windowID: windowID, tabs: sortTabsInWindow(buckets[key] ?? []))
             )
         }
-        if !ungrouped.isEmpty {
-            result.append(
-                SyncedWindow(
-                    id: "other",
-                    index: result.count + 1,
-                    tabs: assignStableIDs(recordID: recordID, windowID: "other", tabs: sortTabsInWindow(ungrouped))
-                )
-            )
-        }
-        return result
     }
 
     /// Assigns deterministic per-window IDs after tabs are in display order so SwiftUI
@@ -477,14 +348,14 @@ enum TabsBSODecoder {
         }
     }
 
-    private static func sortTabsInWindow(_ items: [(offset: Int, tab: SyncedTab)]) -> [SyncedTab] {
+    private static func sortTabsInWindow(_ items: [ParsedTab]) -> [SyncedTab] {
         // Firefox Desktop omits `"index"` when a tab's 0-based position is 0 (serde skip_if_default),
         // so when any tab in the window carries an index, missing index means position 0.
-        let hasTabIndices = items.contains { $0.tab.tabIndex != nil }
+        let hasTabIndices = items.contains { $0.index != nil }
         return items.sorted { lhs, rhs in
             if hasTabIndices {
-                let lIndex = lhs.tab.tabIndex ?? 0
-                let rIndex = rhs.tab.tabIndex ?? 0
+                let lIndex = lhs.index ?? 0
+                let rIndex = rhs.index ?? 0
                 if lIndex != rIndex {
                     return lIndex < rIndex
                 }
@@ -503,7 +374,9 @@ enum TabsBSODecoder {
     }
 
     /// Strips Unicode bidirectional override/isolate control characters and trims whitespace.
-    static func sanitizeDisplayText(_ text: String) -> String {
+    /// Returns `nil` when nothing is left.
+    static func sanitizeDisplayText(_ text: String?) -> String? {
+        guard let text else { return nil }
         let filtered = text.unicodeScalars.filter { scalar in
             switch scalar.value {
             case 0x061C, 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069:
@@ -512,7 +385,8 @@ enum TabsBSODecoder {
                 return true
             }
         }
-        return String(String.UnicodeScalarView(filtered)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let sanitized = String(String.UnicodeScalarView(filtered)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return sanitized.isEmpty ? nil : sanitized
     }
 
     /// Decrypts a BSO's payload and checks that the record inside has the BSO's ID.
@@ -520,13 +394,13 @@ enum TabsBSODecoder {
         _ bso: SyncBSO,
         with keyBundle: SyncKeyBundle
     ) throws -> Record {
-        let envelope = try JSONDecoder().decode(EncryptedBSOPayload.self, from: Data(bso.payload.utf8))
+        let envelope: EncryptedBSOPayload = try Data(bso.payload.utf8).decodedJSON()
         let plaintext = try keyBundle.decrypt(
             ciphertextBase64: envelope.ciphertext,
             ivBase64: envelope.iv,
             hmacHex: envelope.hmac
         )
-        let record = try JSONDecoder().decode(Record.self, from: plaintext)
+        let record: Record = try plaintext.decodedJSON()
         guard record.id == bso.id else {
             throw SyncCryptoError.recordIDMismatch(expected: bso.id, actual: record.id)
         }

@@ -2,14 +2,11 @@ import FirefoxSyncCore
 import Foundation
 import Security
 
-enum KeychainStoreError: Error, LocalizedError {
-    case unexpectedStatus(OSStatus)
+struct KeychainStoreError: LocalizedError {
+    let status: OSStatus
 
     var errorDescription: String? {
-        switch self {
-        case .unexpectedStatus(let status):
-            return "Keychain operation failed with status \(status)."
-        }
+        "Keychain operation failed with status \(status)."
     }
 }
 
@@ -19,39 +16,21 @@ struct CachedTabsSnapshot: Codable, Sendable {
     let lastTabsCollectionModified: Double?
 }
 
+/// The last fetched tabs, kept on disk so they show right away on the next launch.
+/// Best-effort: a failed read or write never blocks sync.
 struct TabsCacheStore: Sendable {
-    private static let fileName = "cached-tabs.json"
-
-    private func cacheFileURL() -> URL? {
-        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        return caches.appendingPathComponent(Self.fileName, isDirectory: false)
-    }
+    private let url = URL.cachesDirectory.appending(path: "cached-tabs.json")
 
     func load() -> CachedTabsSnapshot? {
-        guard let url = cacheFileURL(),
-              let data = try? Data(contentsOf: url) else {
-            return nil
-        }
-        return try? JSONDecoder().decode(CachedTabsSnapshot.self, from: data)
+        try? JSONDecoder().decode(CachedTabsSnapshot.self, from: Data(contentsOf: url))
     }
 
     func save(_ snapshot: CachedTabsSnapshot) {
-        guard let url = cacheFileURL() else { return }
-        let fm = FileManager.default
-        let dir = url.deletingLastPathComponent()
-        do {
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(snapshot)
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
-        } catch {
-            // Cache persistence is best-effort; never block sync.
-        }
+        try? FileManager.default.createDirectory(at: URL.cachesDirectory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(snapshot).write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     func delete() {
-        guard let url = cacheFileURL() else { return }
         try? FileManager.default.removeItem(at: url)
     }
 }
@@ -102,61 +81,46 @@ struct KeychainCredentialsStore: Sendable {
         }
     }
 
-    private func loadCodable<T: Decodable>(_ type: T.Type, account: String) throws -> T? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
+    /// The query that finds the item for `account`, plus `extra` attributes.
+    private func query(_ account: String, _ extra: [CFString: Any] = [:]) -> CFDictionary {
+        let item: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: account,
         ]
+        return item.merging(extra) { $1 } as CFDictionary
+    }
+
+    private func loadCodable<T: Decodable>(_ type: T.Type, account: String) throws -> T? {
         var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        let status = SecItemCopyMatching(query(account, [kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]), &item)
         if status == errSecItemNotFound {
             return nil
         }
         guard status == errSecSuccess, let data = item as? Data else {
-            throw KeychainStoreError.unexpectedStatus(status)
+            throw KeychainStoreError(status: status)
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
 
     private func saveCodable<T: Encodable>(_ value: T, account: String) throws {
-        let data = try JSONEncoder().encode(value)
-        let baseQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+        let attributes: [CFString: Any] = [
+            kSecValueData: try JSONEncoder().encode(value),
+            kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
-        let attributes: [String: Any] = [
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-        ]
-
-        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
-        if updateStatus == errSecItemNotFound {
-            var addQuery = baseQuery
-            for (k, v) in attributes {
-                addQuery[k] = v
-            }
-            let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
-            guard addStatus == errSecSuccess else {
-                throw KeychainStoreError.unexpectedStatus(addStatus)
-            }
-        } else if updateStatus != errSecSuccess {
-            throw KeychainStoreError.unexpectedStatus(updateStatus)
+        var status = SecItemUpdate(query(account), attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query(account, attributes), nil)
+        }
+        guard status == errSecSuccess else {
+            throw KeychainStoreError(status: status)
         }
     }
 
     private func deleteItem(account: String) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        let status = SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query(account))
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw KeychainStoreError.unexpectedStatus(status)
+            throw KeychainStoreError(status: status)
         }
     }
 }

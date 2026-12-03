@@ -48,37 +48,37 @@ extension URLComponents {
 
 enum HexEncoding {
     static func decode(_ string: String) -> Data? {
-        let chars = Array(string.utf8)
-        guard chars.count % 2 == 0 else { return nil }
-        var data = Data(capacity: chars.count / 2)
-        var i = 0
-        while i < chars.count {
-            guard let hi = hexValue(chars[i]), let lo = hexValue(chars[i + 1]) else {
-                return nil
-            }
-            data.append((hi << 4) | lo)
-            i += 2
-        }
-        return data
+        let digits = string.utf8.compactMap { Character(UnicodeScalar($0)).hexDigitValue }
+        guard digits.count == string.utf8.count, digits.count.isMultiple(of: 2) else { return nil }
+        return Data(stride(from: 0, to: digits.count, by: 2).map { UInt8(digits[$0] << 4 | digits[$0 + 1]) })
     }
 
     static func encodeLower(_ data: Data) -> String {
-        let alphabet = Array("0123456789abcdef".utf8)
-        var out = [UInt8]()
-        out.reserveCapacity(data.count * 2)
-        for byte in data {
-            out.append(alphabet[Int(byte >> 4)])
-            out.append(alphabet[Int(byte & 0x0f)])
-        }
-        return String(decoding: out, as: UTF8.self)
+        data.map { String(format: "%02x", $0) }.joined()
     }
+}
 
-    private static func hexValue(_ ascii: UInt8) -> UInt8? {
-        switch ascii {
-        case 48...57: return ascii - 48
-        case 65...70: return ascii - 65 + 10
-        case 97...102: return ascii - 97 + 10
-        default: return nil
-        }
+extension Data {
+    /// Decodes this JSON as `type`, which is usually inferred from where the result goes.
+    func decodedJSON<T: Decodable>(_ type: T.Type = T.self) throws -> T {
+        try JSONDecoder().decode(type, from: self)
     }
+}
+
+extension URLSessionConfiguration {
+    /// An ephemeral configuration that stores no cookies, credentials, or cached responses.
+    public static var stateless: URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        return configuration
+    }
+}
+
+/// An error enum whose raw values are its descriptions.
+extension LocalizedError where Self: RawRepresentable, RawValue == String {
+    var errorDescription: String? { rawValue }
 }

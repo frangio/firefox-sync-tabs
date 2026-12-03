@@ -1,18 +1,10 @@
 import CryptoKit
 import Foundation
 
-enum HawkError: Error, LocalizedError, Equatable {
-    case missingHost
-    case invalidTimestamp
-    case invalidHeaderField
-
-    var errorDescription: String? {
-        switch self {
-        case .missingHost: return "URL is missing a host for Hawk authentication."
-        case .invalidTimestamp: return "Invalid timestamp for Hawk authentication."
-        case .invalidHeaderField: return "Invalid characters in Hawk header parameter."
-        }
-    }
+enum HawkError: String, LocalizedError {
+    case missingHost = "URL is missing a host for Hawk authentication."
+    case invalidTimestamp = "Invalid timestamp for Hawk authentication."
+    case invalidHeaderField = "Invalid characters in Hawk header parameter."
 }
 
 struct HawkAuth: Sendable {
@@ -61,11 +53,8 @@ struct HawkAuth: Sendable {
             )
         ).base64EncodedString()
 
-        if ext.isEmpty {
-            return "Hawk id=\"\(id)\", ts=\"\(timestamp)\", nonce=\"\(nonce)\", mac=\"\(mac)\""
-        } else {
-            return "Hawk id=\"\(id)\", ts=\"\(timestamp)\", nonce=\"\(nonce)\", ext=\"\(ext)\", mac=\"\(mac)\""
-        }
+        let extField = ext.isEmpty ? "" : "ext=\"\(ext)\", "
+        return "Hawk id=\"\(id)\", ts=\"\(timestamp)\", nonce=\"\(nonce)\", \(extField)mac=\"\(mac)\""
     }
 
     static func randomNonce() -> String {

@@ -8,7 +8,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
     func testDecryptScopedKeysJWEVector() throws {
         let d = try XCTUnwrap(Base64URL.decode("UayD4kn_4QHvLvLLSSaANfDUp9AcQndQu_TohQKoyn8"))
         let privateKey = try P256.KeyAgreement.PrivateKey(rawRepresentation: d)
-        let jwk = try ScopedKeysJWE.publicJWK(from: privateKey)
+        let jwk = ScopedKeysJWE.publicJWK(from: privateKey)
 
         XCTAssertEqual(jwk.kty, "EC")
         XCTAssertEqual(jwk.crv, "P-256")
@@ -96,7 +96,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
 
     func testOAuthURLAndPairingURLConstruction() throws {
         let flow = try FxAPendingOAuthFlow()
-        let authURL = try flow.authorizationURL()
+        let authURL = flow.authorizationURL()
         let components = try XCTUnwrap(URLComponents(url: authURL, resolvingAgainstBaseURL: false))
         let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
 
@@ -155,7 +155,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
 
     func testJWERejectsCriticalHeadersAndWrongIVLength() throws {
         let privateKey = P256.KeyAgreement.PrivateKey()
-        let epk = try ScopedKeysJWE.publicJWK(from: P256.KeyAgreement.PrivateKey())
+        let epk = ScopedKeysJWE.publicJWK(from: P256.KeyAgreement.PrivateKey())
 
         let critHeader: [String: Any] = [
             "alg": "ECDH-ES",
@@ -165,7 +165,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
         ]
         let critHeaderB64 = Base64URL.encode(try JSONSerialization.data(withJSONObject: critHeader))
         let critJWE = "\(critHeaderB64)..\(Base64URL.encode(Data(repeating: 1, count: 12))).\(Base64URL.encode(Data([1, 2]))).\(Base64URL.encode(Data(repeating: 2, count: 16)))"
-        XCTAssertThrowsError(try ScopedKeysJWE.decrypt(compactJWE: critJWE, privateKey: privateKey)) { error in
+        XCTAssertThrowsError(try ScopedKeysJWE.decryptScopedKeys(compactJWE: critJWE, privateKey: privateKey)) { error in
             XCTAssertEqual(error as? JWEError, .unsupportedCriticalHeaders)
         }
 
@@ -176,7 +176,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
         ]
         let validHeaderB64 = Base64URL.encode(try JSONSerialization.data(withJSONObject: validHeader))
         let shortIVJWE = "\(validHeaderB64)..\(Base64URL.encode(Data(repeating: 1, count: 8))).\(Base64URL.encode(Data([1, 2]))).\(Base64URL.encode(Data(repeating: 2, count: 16)))"
-        XCTAssertThrowsError(try ScopedKeysJWE.decrypt(compactJWE: shortIVJWE, privateKey: privateKey)) { error in
+        XCTAssertThrowsError(try ScopedKeysJWE.decryptScopedKeys(compactJWE: shortIVJWE, privateKey: privateKey)) { error in
             XCTAssertEqual(error as? JWEError, .invalidIVLength)
         }
     }
@@ -354,7 +354,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
             url: try XCTUnwrap(URL(string: "https://example.com")),
             lastUsed: Date(timeIntervalSince1970: 1_760_000_000)
         )
-        let windows = [SyncedWindow(id: "default", index: 1, tabs: [sampleTab])]
+        let windows = [SyncedWindow(id: "default", tabs: [sampleTab])]
 
         let olderMac = SyncedDeviceTabs(
             id: "sync-mac-old",
@@ -404,9 +404,9 @@ final class FirefoxSyncCoreTests: XCTestCase {
             FxADeviceRecord(id: "fxa-current", name: "This iPhone", isCurrentDevice: true, availableCommands: nil),
         ]
         let syncClients = [
-            SyncClientRecord(id: "sync-mac-old", fxaDeviceID: "fxa-mac-1"),
-            SyncClientRecord(id: "sync-mac-new", fxaDeviceID: "fxa-mac-1"),
-            SyncClientRecord(id: "sync-disconnected", fxaDeviceID: "fxa-removed-device"),
+            SyncClientRecord(id: "sync-mac-old", fxaDeviceId: "fxa-mac-1"),
+            SyncClientRecord(id: "sync-mac-new", fxaDeviceId: "fxa-mac-1"),
+            SyncClientRecord(id: "sync-disconnected", fxaDeviceId: "fxa-removed-device"),
         ]
 
         let filtered = ActiveDeviceFilter.filter(
@@ -506,7 +506,25 @@ final class FirefoxSyncCoreTests: XCTestCase {
 
         let decoded = try TabsBSODecoder.decryptClientRecord(bso: bso, clientsKeyBundle: keyBundle)
         XCTAssertEqual(decoded?.id, "AbCdEf0123_-")
-        XCTAssertEqual(decoded?.fxaDeviceID, "deadbeef01234567")
+        XCTAssertEqual(decoded?.fxaDeviceId, "deadbeef01234567")
+
+        // The record this app uploads has the same fields. Outside an app, the test bundle
+        // supplies `appPackage` and `version`.
+        var localDevice = LocalDeviceInfo(application: "FF Tabs", isTablet: false)
+        localDevice.id = "AbCdEf0123_-"
+        localDevice.fxaDeviceId = "deadbeef01234567"
+        let expectedRecord = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(clientJSON.utf8)) as? NSDictionary)
+            .mutableCopy() as! NSMutableDictionary
+        let uploadedRecord = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(localDevice)) as? NSDictionary
+        ).mutableCopy() as! NSMutableDictionary
+        XCTAssertNotNil(uploadedRecord["appPackage"] as? String)
+        XCTAssertNotNil(uploadedRecord["version"] as? String)
+        for record in [expectedRecord, uploadedRecord] {
+            record.removeObjects(forKeys: ["appPackage", "version"])
+        }
+        XCTAssertEqual(uploadedRecord, expectedRecord)
+        XCTAssertEqual(LocalDeviceInfo(application: "FF Tabs", isTablet: true).name, "FF Tabs (iPad)")
 
         // Tampering with ciphertext must fail HMAC before decryption.
         XCTAssertThrowsError(
@@ -565,7 +583,6 @@ final class FirefoxSyncCoreTests: XCTestCase {
 
         let device = try XCTUnwrap(TabsBSODecoder.decryptDeviceTabs(bso: bso, tabsKeyBundle: keyBundle))
         XCTAssertEqual(device.windows.map(\.id), ["window-0", "window-1"])
-        XCTAssertEqual(device.windows.map(\.index), [1, 2])
         XCTAssertEqual(
             device.windows[0].tabs.map(\.title),
             ["Win1 First", "Win1 Second", "Win1 Third"]
@@ -575,14 +592,15 @@ final class FirefoxSyncCoreTests: XCTestCase {
             ["Win2 First", "Win2 Second"]
         )
 
-        // Legacy payload without windowId or index falls back to one window ordered by lastUsed desc.
+        // Legacy payload without windowId or index falls back to one window ordered by lastUsed desc,
+        // and may carry `lastUsed` as a string.
         let legacyJSON = """
         {
           "id": "legacy-1",
           "clientName": "Old Firefox",
           "tabs": [
             { "title": "Older", "urlHistory": ["https://older.example/"], "lastUsed": 100 },
-            { "title": "Newer", "urlHistory": ["https://newer.example/"], "lastUsed": 200 }
+            { "title": "Newer", "urlHistory": ["https://newer.example/"], "lastUsed": "200" }
           ]
         }
         """
