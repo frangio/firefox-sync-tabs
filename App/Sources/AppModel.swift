@@ -170,10 +170,7 @@ final class AppModel: ObservableObject {
             Task {
                 await syncOnOpen()
             }
-        case .inactive, .background:
-            isForegroundSyncActive = false
-            stopForegroundPolling()
-        @unknown default:
+        default:
             isForegroundSyncActive = false
             stopForegroundPolling()
         }

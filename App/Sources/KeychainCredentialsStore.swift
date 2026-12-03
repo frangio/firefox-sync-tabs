@@ -3,13 +3,10 @@ import Foundation
 import Security
 
 enum KeychainStoreError: Error, LocalizedError {
-    case encodingFailed
     case unexpectedStatus(OSStatus)
 
     var errorDescription: String? {
         switch self {
-        case .encodingFailed:
-            return "Could not encode credentials for Keychain storage."
         case .unexpectedStatus(let status):
             return "Keychain operation failed with status \(status)."
         }

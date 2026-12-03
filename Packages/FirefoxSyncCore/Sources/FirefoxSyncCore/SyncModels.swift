@@ -1,27 +1,15 @@
 import Foundation
 
-public struct SyncBSO: Decodable, Sendable {
-    public let id: String
-    public let modified: Double?
-    public let payload: String
-
-    public init(id: String, modified: Double? = nil, payload: String) {
-        self.id = id
-        self.modified = modified
-        self.payload = payload
-    }
+struct SyncBSO: Decodable, Sendable {
+    let id: String
+    let modified: Double?
+    let payload: String
 }
 
-public struct EncryptedBSOPayload: Codable, Equatable, Sendable {
-    public let ciphertext: String
-    public let iv: String
-    public let hmac: String
-
-    public init(ciphertext: String, iv: String, hmac: String) {
-        self.ciphertext = ciphertext
-        self.iv = iv
-        self.hmac = hmac
-    }
+struct EncryptedBSOPayload: Codable, Equatable, Sendable {
+    let ciphertext: String
+    let iv: String
+    let hmac: String
 
     enum CodingKeys: String, CodingKey {
         case ciphertext
@@ -30,12 +18,12 @@ public struct EncryptedBSOPayload: Codable, Equatable, Sendable {
     }
 }
 
-public struct CryptoKeysPayload: Decodable, Sendable, SyncRecord {
-    public let id: String
-    public let `default`: [String]
-    public let collections: [String: [String]]?
+struct CryptoKeysPayload: Decodable, Sendable, SyncRecord {
+    let id: String
+    let `default`: [String]
+    let collections: [String: [String]]?
 
-    public func keyBundle(for collection: String) throws -> SyncKeyBundle {
+    func keyBundle(for collection: String) throws -> SyncKeyBundle {
         let pair = collections?[collection] ?? self.default
         guard pair.count == 2 else {
             throw SyncCryptoError.missingCollectionKeys
@@ -101,11 +89,11 @@ public struct SyncedWindow: Identifiable, Codable, Equatable, Sendable {
 
 public struct SyncedDeviceTabs: Identifiable, Codable, Equatable, Sendable {
     public let id: String
-    public let clientName: String
+    public internal(set) var clientName: String
     public let modifiedAt: Date?
     public let windows: [SyncedWindow]
     /// The device's Mozilla Account device ID when it accepts the "close tabs" command, else `nil`.
-    public let closeTabsDeviceID: String?
+    public internal(set) var closeTabsDeviceID: String?
 
     public var tabs: [SyncedTab] {
         windows.flatMap(\.tabs)
@@ -126,34 +114,17 @@ public struct SyncedDeviceTabs: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-public struct FxADeviceRecord: Decodable, Equatable, Sendable {
-    public let id: String
-    public let name: String?
-    public let isCurrentDevice: Bool?
+struct FxADeviceRecord: Decodable, Equatable, Sendable {
+    let id: String
+    let name: String?
+    let isCurrentDevice: Bool?
     /// Device command name to that command's keys, a JSON string.
-    public let availableCommands: [String: String]?
-
-    public init(
-        id: String,
-        name: String? = nil,
-        isCurrentDevice: Bool? = nil,
-        availableCommands: [String: String]? = nil
-    ) {
-        self.id = id
-        self.name = name
-        self.isCurrentDevice = isCurrentDevice
-        self.availableCommands = availableCommands
-    }
+    let availableCommands: [String: String]?
 }
 
-public struct SyncClientRecord: Equatable, Sendable {
-    public let id: String
-    public let fxaDeviceID: String?
-
-    public init(id: String, fxaDeviceID: String? = nil) {
-        self.id = id
-        self.fxaDeviceID = fxaDeviceID
-    }
+struct SyncClientRecord: Equatable, Sendable {
+    let id: String
+    let fxaDeviceID: String?
 }
 
 public struct LocalDeviceInfo: Equatable, Sendable {
@@ -217,10 +188,10 @@ struct RawClientRecord: Decodable, SyncRecord {
     let deleted: Bool?
 }
 
-public enum ActiveDeviceFilter {
+enum ActiveDeviceFilter {
     /// Filters synced tab records down to devices that match an active Mozilla Account device,
     /// mirroring Firefox's `clients.sys.mjs` + `TabsStorage` reconciliation.
-    public static func filter(
+    static func filter(
         devices: [SyncedDeviceTabs],
         fxaDevices: [FxADeviceRecord],
         syncClients: [SyncClientRecord]
@@ -251,23 +222,16 @@ public enum ActiveDeviceFilter {
                 continue
             }
 
-            let preferredName: String
+            var resolved = device
             if let rawFxAName = activeByFxAID[matchedFxAID]?.name {
                 let sanitized = TabsBSODecoder.sanitizeDisplayText(rawFxAName)
-                preferredName = sanitized.isEmpty ? device.clientName : sanitized
-            } else {
-                preferredName = device.clientName
+                if !sanitized.isEmpty {
+                    resolved.clientName = sanitized
+                }
             }
-
-            let resolved = SyncedDeviceTabs(
-                id: device.id,
-                clientName: preferredName,
-                modifiedAt: device.modifiedAt,
-                windows: device.windows,
-                closeTabsDeviceID: activeByFxAID[matchedFxAID]?.availableCommands?[CloseTabsCommand.name] != nil
-                    ? matchedFxAID
-                    : nil
-            )
+            resolved.closeTabsDeviceID = activeByFxAID[matchedFxAID]?.availableCommands?[CloseTabsCommand.name] != nil
+                ? matchedFxAID
+                : nil
 
             if let existing = bestByFxAID[matchedFxAID] {
                 let existingDate = existing.modifiedAt ?? .distantPast
@@ -352,15 +316,15 @@ struct RawTabEntry: Decodable {
     }
 }
 
-public enum TabsBSODecoder {
-    public static func decryptCryptoKeys(bso: SyncBSO, rootKeyBundle: SyncKeyBundle) throws -> CryptoKeysPayload {
+enum TabsBSODecoder {
+    static func decryptCryptoKeys(bso: SyncBSO, rootKeyBundle: SyncKeyBundle) throws -> CryptoKeysPayload {
         guard bso.id == "keys" else {
             throw SyncCryptoError.recordIDMismatch(expected: "keys", actual: bso.id)
         }
         return try decryptRecord(bso, with: rootKeyBundle)
     }
 
-    public static func decryptClientRecord(bso: SyncBSO, clientsKeyBundle: SyncKeyBundle) throws -> SyncClientRecord? {
+    static func decryptClientRecord(bso: SyncBSO, clientsKeyBundle: SyncKeyBundle) throws -> SyncClientRecord? {
         let record: RawClientRecord = try decryptRecord(bso, with: clientsKeyBundle)
         if record.deleted == true {
             return nil
@@ -371,7 +335,7 @@ public enum TabsBSODecoder {
         )
     }
 
-    public static func decryptDeviceTabs(bso: SyncBSO, tabsKeyBundle: SyncKeyBundle) throws -> SyncedDeviceTabs? {
+    static func decryptDeviceTabs(bso: SyncBSO, tabsKeyBundle: SyncKeyBundle) throws -> SyncedDeviceTabs? {
         let record: RawTabsRecord = try decryptRecord(bso, with: tabsKeyBundle)
         if record.deleted == true || record.tabsDisabled == true {
             return nil
@@ -539,7 +503,7 @@ public enum TabsBSODecoder {
     }
 
     /// Strips Unicode bidirectional override/isolate control characters and trims whitespace.
-    public static func sanitizeDisplayText(_ text: String) -> String {
+    static func sanitizeDisplayText(_ text: String) -> String {
         let filtered = text.unicodeScalars.filter { scalar in
             switch scalar.value {
             case 0x061C, 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069:

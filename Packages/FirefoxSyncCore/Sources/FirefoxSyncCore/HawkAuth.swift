@@ -1,12 +1,12 @@
 import CryptoKit
 import Foundation
 
-public enum HawkError: Error, LocalizedError, Equatable {
+enum HawkError: Error, LocalizedError, Equatable {
     case missingHost
     case invalidTimestamp
     case invalidHeaderField
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
         case .missingHost: return "URL is missing a host for Hawk authentication."
         case .invalidTimestamp: return "Invalid timestamp for Hawk authentication."
@@ -15,8 +15,8 @@ public enum HawkError: Error, LocalizedError, Equatable {
     }
 }
 
-public struct HawkAuth: Sendable {
-    public static func authorizationHeader(
+struct HawkAuth: Sendable {
+    static func authorizationHeader(
         method: String,
         url: URL,
         id: String,
@@ -68,7 +68,7 @@ public struct HawkAuth: Sendable {
         }
     }
 
-    public static func randomNonce() -> String {
+    static func randomNonce() -> String {
         Base64URL.encode(randomBytes(6))
     }
 

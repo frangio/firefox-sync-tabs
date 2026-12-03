@@ -1,14 +1,14 @@
 import Foundation
 
-public enum Base64URL {
-    public static func encode(_ data: Data) -> String {
+enum Base64URL {
+    static func encode(_ data: Data) -> String {
         data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
     }
 
-    public static func decode(_ string: String) -> Data? {
+    static func decode(_ string: String) -> Data? {
         var base64 = string
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
@@ -46,8 +46,8 @@ extension URLComponents {
     }
 }
 
-public enum HexEncoding {
-    public static func decode(_ string: String) -> Data? {
+enum HexEncoding {
+    static func decode(_ string: String) -> Data? {
         let chars = Array(string.utf8)
         guard chars.count % 2 == 0 else { return nil }
         var data = Data(capacity: chars.count / 2)
@@ -62,7 +62,7 @@ public enum HexEncoding {
         return data
     }
 
-    public static func encodeLower(_ data: Data) -> String {
+    static func encodeLower(_ data: Data) -> String {
         let alphabet = Array("0123456789abcdef".utf8)
         var out = [UInt8]()
         out.reserveCapacity(data.count * 2)

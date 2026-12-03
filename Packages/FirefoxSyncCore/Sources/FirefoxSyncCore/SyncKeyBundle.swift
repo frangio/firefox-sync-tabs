@@ -2,7 +2,7 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-public enum SyncCryptoError: Error, LocalizedError, Equatable {
+enum SyncCryptoError: Error, LocalizedError, Equatable {
     case invalidKeyLength(expected: Int, actual: Int)
     case invalidBase64
     case invalidHMACFormat
@@ -11,11 +11,10 @@ public enum SyncCryptoError: Error, LocalizedError, Equatable {
     case invalidCiphertextLength
     case encryptionFailed(Int32)
     case decryptionFailed(Int32)
-    case invalidUTF8
     case recordIDMismatch(expected: String, actual: String)
     case missingCollectionKeys
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
         case .invalidKeyLength(let expected, let actual):
             return "Invalid Sync key length (expected \(expected) bytes, got \(actual))."
@@ -33,8 +32,6 @@ public enum SyncCryptoError: Error, LocalizedError, Equatable {
             return "Failed to encrypt Sync payload."
         case .decryptionFailed:
             return "Failed to decrypt Sync payload."
-        case .invalidUTF8:
-            return "Decrypted Sync payload is not valid UTF-8."
         case .recordIDMismatch(let expected, let actual):
             return "Sync record ID mismatch (envelope \(expected) vs payload \(actual))."
         case .missingCollectionKeys:
@@ -43,11 +40,11 @@ public enum SyncCryptoError: Error, LocalizedError, Equatable {
     }
 }
 
-public struct SyncKeyBundle: Equatable, Sendable {
-    public let encryptionKey: Data
-    public let hmacKey: Data
+struct SyncKeyBundle: Equatable, Sendable {
+    let encryptionKey: Data
+    let hmacKey: Data
 
-    public init(encryptionKey: Data, hmacKey: Data) throws {
+    init(encryptionKey: Data, hmacKey: Data) throws {
         guard encryptionKey.count == 32 else {
             throw SyncCryptoError.invalidKeyLength(expected: 32, actual: encryptionKey.count)
         }
@@ -58,7 +55,7 @@ public struct SyncKeyBundle: Equatable, Sendable {
         self.hmacKey = hmacKey
     }
 
-    public init(kSyncData: Data) throws {
+    init(kSyncData: Data) throws {
         guard kSyncData.count == 64 else {
             throw SyncCryptoError.invalidKeyLength(expected: 64, actual: kSyncData.count)
         }
@@ -68,14 +65,14 @@ public struct SyncKeyBundle: Equatable, Sendable {
         )
     }
 
-    public init(kSyncBase64URL: String) throws {
+    init(kSyncBase64URL: String) throws {
         guard let data = Base64URL.decode(kSyncBase64URL) else {
             throw SyncCryptoError.invalidBase64
         }
         try self.init(kSyncData: data)
     }
 
-    public init(encryptionKeyBase64: String, hmacKeyBase64: String) throws {
+    init(encryptionKeyBase64: String, hmacKeyBase64: String) throws {
         guard let enc = Data(base64Encoded: encryptionKeyBase64),
               let mac = Data(base64Encoded: hmacKeyBase64) else {
             throw SyncCryptoError.invalidBase64
@@ -85,7 +82,7 @@ public struct SyncKeyBundle: Equatable, Sendable {
 
     /// Decrypts a Sync 1.5 encrypted BSO payload (`ciphertext`, `IV`, `hmac`).
     /// Verifies HMAC-SHA256 over the ASCII base64 `ciphertext` string before decrypting.
-    public func decrypt(ciphertextBase64: String, ivBase64: String, hmacHex: String) throws -> Data {
+    func decrypt(ciphertextBase64: String, ivBase64: String, hmacHex: String) throws -> Data {
         guard let expectedMAC = HexEncoding.decode(hmacHex), expectedMAC.count == 32 else {
             throw SyncCryptoError.invalidHMACFormat
         }
@@ -115,7 +112,7 @@ public struct SyncKeyBundle: Equatable, Sendable {
 
     /// Encrypts plaintext into a Sync 1.5 encrypted BSO payload (`ciphertext`, `IV`, `hmac`)
     /// using AES-256-CBC (PKCS#7 padding) and HMAC-SHA256 over the ASCII base64 `ciphertext`.
-    public func encrypt(_ plaintext: Data, iv: Data? = nil) throws -> EncryptedBSOPayload {
+    func encrypt(_ plaintext: Data, iv: Data? = nil) throws -> EncryptedBSOPayload {
         let iv = iv ?? randomBytes(kCCBlockSizeAES128)
         guard iv.count == kCCBlockSizeAES128 else {
             throw SyncCryptoError.invalidIVLength

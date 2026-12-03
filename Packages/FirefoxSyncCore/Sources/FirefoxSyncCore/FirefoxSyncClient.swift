@@ -8,23 +8,23 @@ public enum FxAConfig {
     static let oauthServerURL = URL(string: "https://oauth.accounts.firefox.com")!
     static let profileServerURL = URL(string: "https://profile.accounts.firefox.com")!
     static let tokenServerURL = URL(string: "https://token.services.mozilla.com/1.0/sync/1.5")!
-    public static let clientID = "1b1a3e44c54fbb58"
+    static let clientID = "1b1a3e44c54fbb58"
     public static let redirectURI = "urn:ietf:wg:oauth:2.0:oob:oauth-redirect-webchannel"
 }
 
-public enum FxAScope {
-    public static let profile = "profile"
-    public static let oldSync = "https://identity.mozilla.com/apps/oldsync"
+enum FxAScope {
+    static let profile = "profile"
+    static let oldSync = "https://identity.mozilla.com/apps/oldsync"
 }
 
 public struct FxAPendingOAuthFlow: Sendable {
     private static let scope = "\(FxAScope.profile) \(FxAScope.oldSync)"
 
-    public let state: String
-    public let codeVerifier: String
-    public let codeChallenge: String
-    public let keysJWKParameter: String
-    public let privateKey: P256.KeyAgreement.PrivateKey
+    let state: String
+    let codeVerifier: String
+    let codeChallenge: String
+    let keysJWKParameter: String
+    let privateKey: P256.KeyAgreement.PrivateKey
 
     public init() throws {
         self.state = Base64URL.encode(randomBytes(16))
@@ -231,46 +231,12 @@ public enum FxAWebChannelMessage: Equatable, Sendable {
 
 public struct FxAAccountCredentials: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public let refreshToken: String
-    public let syncKey: ScopedKey
+    let syncKey: ScopedKey
     public let email: String?
-    public let displayName: String?
-    public let fxaDeviceID: String?
-    public let syncClientID: String?
-    public let lastClientUploadAt: Date?
-
-    public init(
-        refreshToken: String,
-        syncKey: ScopedKey,
-        email: String? = nil,
-        displayName: String? = nil,
-        fxaDeviceID: String? = nil,
-        syncClientID: String? = nil,
-        lastClientUploadAt: Date? = nil
-    ) {
-        self.refreshToken = refreshToken
-        self.syncKey = syncKey
-        self.email = email
-        self.displayName = displayName
-        self.fxaDeviceID = fxaDeviceID
-        self.syncClientID = syncClientID
-        self.lastClientUploadAt = lastClientUploadAt
-    }
-
-    public func updatingDeviceRegistration(
-        fxaDeviceID: String?,
-        syncClientID: String?,
-        lastClientUploadAt: Date?
-    ) -> FxAAccountCredentials {
-        FxAAccountCredentials(
-            refreshToken: refreshToken,
-            syncKey: syncKey,
-            email: email,
-            displayName: displayName,
-            fxaDeviceID: fxaDeviceID,
-            syncClientID: syncClientID,
-            lastClientUploadAt: lastClientUploadAt
-        )
-    }
+    // This app's own device registration, set by the first fetch after sign-in.
+    var fxaDeviceID: String?
+    var syncClientID: String?
+    var lastClientUploadAt: Date?
 
     public var description: String {
         "FxAAccountCredentials(email: \(email ?? "<none>"), syncKey: \(syncKey), refreshToken: <redacted>)"
@@ -417,8 +383,7 @@ public actor FirefoxSyncClient {
             return FxAAccountCredentials(
                 refreshToken: refreshToken,
                 syncKey: oldSyncKey,
-                email: profile?.email,
-                displayName: profile?.displayName
+                email: profile?.email
             )
         } catch {
             // Avoid leaving an orphaned full-Sync refresh token on Mozilla's servers.
@@ -592,16 +557,13 @@ public actor FirefoxSyncClient {
         }
     }
 
-    public static func validatedStorageURL(
+    static func validatedStorageURL(
         apiEndpoint: String,
         path: String,
         queryItems: [URLQueryItem] = []
     ) throws -> URL {
         guard let baseComponents = URLComponents(string: apiEndpoint),
-              baseComponents.scheme?.lowercased() == "https",
-              let host = baseComponents.host, !host.isEmpty,
-              baseComponents.user == nil,
-              baseComponents.password == nil,
+              baseComponents.isWebURL(),
               baseComponents.query == nil,
               baseComponents.fragment == nil else {
             throw FxAClientError.insecureStorageEndpoint
@@ -619,13 +581,13 @@ public actor FirefoxSyncClient {
         return finalURL
     }
 
-    public static func isSafeHeaderToken(_ value: String) -> Bool {
+    static func isSafeHeaderToken(_ value: String) -> Bool {
         !value.isEmpty && !value.unicodeScalars.contains { scalar in
             scalar.value < 0x20 || scalar.value == 0x7f
         }
     }
 
-    public static func safeClockSkew(serverTimestampHeader: String?, now: Date = Date()) -> Int64? {
+    static func safeClockSkew(serverTimestampHeader: String?, now: Date = Date()) -> Int64? {
         guard let raw = serverTimestampHeader,
               let serverSeconds = Double(raw),
               serverSeconds.isFinite,
@@ -636,11 +598,11 @@ public actor FirefoxSyncClient {
         return Int64(serverSeconds.rounded()) - Int64(now.timeIntervalSince1970)
     }
 
-    public static func isValidSyncRecordID(_ value: String) -> Bool {
+    static func isValidSyncRecordID(_ value: String) -> Bool {
         Base64URL.isToken(value, maxLength: 64)
     }
 
-    public static func randomSyncClientID() -> String {
+    static func randomSyncClientID() -> String {
         Base64URL.encode(randomBytes(9)) // 9 bytes -> 12 base64url chars (standard Sync GUID)
     }
 
@@ -726,11 +688,11 @@ public actor FirefoxSyncClient {
                 token: token,
                 cryptoKeys: cryptoKeys
             )
-            return credentials.updatingDeviceRegistration(
-                fxaDeviceID: fxaDeviceID,
-                syncClientID: syncClientID,
-                lastClientUploadAt: now
-            )
+            var updated = credentials
+            updated.fxaDeviceID = fxaDeviceID
+            updated.syncClientID = syncClientID
+            updated.lastClientUploadAt = now
+            return updated
         } catch {
             // Never block tab fetching if device registration fails transiently.
             return nil
@@ -785,13 +747,9 @@ public actor FirefoxSyncClient {
         )
         let plaintext = try JSONEncoder().encode(outgoingRecord)
         let encrypted = try clientsKeyBundle.encrypt(plaintext)
-        let encryptedPayloadData = try JSONEncoder().encode(encrypted)
-        guard let encryptedPayloadString = String(data: encryptedPayloadData, encoding: .utf8) else {
-            throw SyncCryptoError.invalidUTF8
-        }
         let bso = OutgoingSyncBSO(
             id: syncClientID,
-            payload: encryptedPayloadString,
+            payload: String(decoding: try JSONEncoder().encode(encrypted), as: UTF8.self),
             ttl: Self.clientRecordTTLSeconds
         )
         let url = try Self.validatedStorageURL(
@@ -1049,7 +1007,6 @@ private struct TokenserverResponse: Decodable {
 
 private struct ProfileResponse: Decodable {
     let email: String
-    let displayName: String?
 }
 
 private struct RegisterDeviceResponse: Decodable {

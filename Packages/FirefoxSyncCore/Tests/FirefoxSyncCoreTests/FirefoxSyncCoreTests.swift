@@ -202,7 +202,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
             encryptionKey: Data(repeating: 0x11, count: 32),
             hmacKey: Data(repeating: 0x22, count: 32)
         )
-        let wrongIDBSO = SyncBSO(id: "not-keys", payload: "{}")
+        let wrongIDBSO = SyncBSO(id: "not-keys", modified: nil, payload: "{}")
         XCTAssertThrowsError(try TabsBSODecoder.decryptCryptoKeys(bso: wrongIDBSO, rootKeyBundle: keyBundle)) { error in
             XCTAssertEqual(error as? SyncCryptoError, .recordIDMismatch(expected: "keys", actual: "not-keys"))
         }
@@ -400,8 +400,8 @@ final class FirefoxSyncCoreTests: XCTestCase {
                 isCurrentDevice: false,
                 availableCommands: [CloseTabsCommand.name: "{}"]
             ),
-            FxADeviceRecord(id: "fxa-direct-2", name: "", isCurrentDevice: false),
-            FxADeviceRecord(id: "fxa-current", name: "This iPhone", isCurrentDevice: true),
+            FxADeviceRecord(id: "fxa-direct-2", name: "", isCurrentDevice: false, availableCommands: nil),
+            FxADeviceRecord(id: "fxa-current", name: "This iPhone", isCurrentDevice: true, availableCommands: nil),
         ]
         let syncClients = [
             SyncClientRecord(id: "sync-mac-old", fxaDeviceID: "fxa-mac-1"),

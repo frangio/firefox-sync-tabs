@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-public enum JWEError: Error, LocalizedError, Equatable {
+enum JWEError: Error, LocalizedError, Equatable {
     case invalidCompactJWE
     case invalidHeader
     case unsupportedCriticalHeaders
@@ -15,10 +15,9 @@ public enum JWEError: Error, LocalizedError, Equatable {
     case invalidIVLength
     case invalidAuthTag
     case decryptionFailed
-    case invalidUTF8
     case invalidScopedKey
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
         case .invalidCompactJWE: return "Invalid compact JWE format."
         case .invalidHeader: return "Invalid JWE protected header."
@@ -33,19 +32,18 @@ public enum JWEError: Error, LocalizedError, Equatable {
         case .invalidIVLength: return "Invalid AES-GCM IV length."
         case .invalidAuthTag: return "Invalid AES-GCM authentication tag length."
         case .decryptionFailed: return "Failed to decrypt scoped keys JWE."
-        case .invalidUTF8: return "Decrypted JWE payload is not valid UTF-8."
         case .invalidScopedKey: return "Invalid Sync scoped key payload."
         }
     }
 }
 
-public struct ECPublicJWK: Codable, Equatable, Sendable {
-    public let kty: String
-    public let crv: String
-    public let x: String
-    public let y: String
+struct ECPublicJWK: Codable, Equatable, Sendable {
+    let kty: String
+    let crv: String
+    let x: String
+    let y: String
 
-    public init(crv: String = "P-256", x: String, y: String) {
+    init(crv: String = "P-256", x: String, y: String) {
         self.kty = "EC"
         self.crv = crv
         self.x = x
@@ -53,26 +51,26 @@ public struct ECPublicJWK: Codable, Equatable, Sendable {
     }
 }
 
-public struct ScopedKey: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
-    public let kty: String
-    public let scope: String
-    public let k: String
-    public let kid: String
+struct ScopedKey: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    let kty: String
+    let scope: String
+    let k: String
+    let kid: String
 
-    public init(kty: String = "oct", scope: String, k: String, kid: String) {
+    init(kty: String = "oct", scope: String, k: String, kid: String) {
         self.kty = kty
         self.scope = scope
         self.k = k
         self.kid = kid
     }
 
-    public var description: String {
+    var description: String {
         "ScopedKey(kty: \(kty), scope: \(scope), kid: \(kid), k: <redacted>)"
     }
 
-    public var debugDescription: String { description }
+    var debugDescription: String { description }
 
-    public func keyBytes() throws -> Data {
+    func keyBytes() throws -> Data {
         guard let data = Base64URL.decode(k) else {
             throw JWEError.invalidBase64
         }
@@ -80,7 +78,7 @@ public struct ScopedKey: Codable, Equatable, Sendable, CustomStringConvertible, 
     }
 }
 
-public struct ScopedKeysJWE: Sendable {
+struct ScopedKeysJWE: Sendable {
     private struct ProtectedHeader: Decodable {
         let alg: String
         let enc: String
@@ -90,7 +88,7 @@ public struct ScopedKeysJWE: Sendable {
         let crit: [String]?
     }
 
-    public static func publicJWK(from privateKey: P256.KeyAgreement.PrivateKey) throws -> ECPublicJWK {
+    static func publicJWK(from privateKey: P256.KeyAgreement.PrivateKey) throws -> ECPublicJWK {
         let raw = privateKey.publicKey.rawRepresentation
         guard raw.count == 64 else {
             throw JWEError.invalidCoordinateLength
@@ -100,13 +98,13 @@ public struct ScopedKeysJWE: Sendable {
         return ECPublicJWK(crv: "P-256", x: x, y: y)
     }
 
-    public static func encodedKeysJWKParameter(from privateKey: P256.KeyAgreement.PrivateKey) throws -> String {
+    static func encodedKeysJWKParameter(from privateKey: P256.KeyAgreement.PrivateKey) throws -> String {
         let jwk = try publicJWK(from: privateKey)
         let data = try JSONEncoder().encode(jwk)
         return Base64URL.encode(data)
     }
 
-    public static func decrypt(compactJWE: String, privateKey: P256.KeyAgreement.PrivateKey) throws -> String {
+    static func decrypt(compactJWE: String, privateKey: P256.KeyAgreement.PrivateKey) throws -> Data {
         let parts = compactJWE.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 5 else {
             throw JWEError.invalidCompactJWE
@@ -170,25 +168,19 @@ public struct ScopedKeysJWE: Sendable {
         let sealedBox = try AES.GCM.SealedBox(nonce: nonce, ciphertext: ciphertextData, tag: tagData)
         let aad = Data(headerRaw.utf8)
 
-        let plaintext: Data
         do {
-            plaintext = try AES.GCM.open(sealedBox, using: cek, authenticating: aad)
+            return try AES.GCM.open(sealedBox, using: cek, authenticating: aad)
         } catch {
             throw JWEError.decryptionFailed
         }
-
-        guard let utf8 = String(data: plaintext, encoding: .utf8) else {
-            throw JWEError.invalidUTF8
-        }
-        return utf8
     }
 
-    public static func decryptScopedKeys(
+    static func decryptScopedKeys(
         compactJWE: String,
         privateKey: P256.KeyAgreement.PrivateKey
     ) throws -> [String: ScopedKey] {
         let json = try decrypt(compactJWE: compactJWE, privateKey: privateKey)
-        return try JSONDecoder().decode([String: ScopedKey].self, from: Data(json.utf8))
+        return try JSONDecoder().decode([String: ScopedKey].self, from: json)
     }
 
     private static func deriveConcatKDFKey(

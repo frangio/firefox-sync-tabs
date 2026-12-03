@@ -1,12 +1,12 @@
 import CryptoKit
 import Foundation
 
-public enum CloseTabsCommandError: Error, LocalizedError, Equatable {
+enum CloseTabsCommandError: Error, LocalizedError, Equatable {
     case unsupportedDevice
     case mismatchedKeys
     case invalidCommandKeys
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
         case .unsupportedDevice:
             return "This device can't close tabs remotely. Update Firefox on it and try again."
@@ -20,8 +20,8 @@ public enum CloseTabsCommandError: Error, LocalizedError, Equatable {
 
 /// The Mozilla Accounts "close tabs" device command (`close-uri/v1`), which Firefox 133+
 /// handles by closing every tab whose URL exactly matches one of the given URLs.
-public enum CloseTabsCommand {
-    public static let name = "https://identity.mozilla.com/cmd/close-uri/v1"
+enum CloseTabsCommand {
+    static let name = "https://identity.mozilla.com/cmd/close-uri/v1"
     /// Matches application-services; the command is dropped if the target stays offline longer.
     static let ttlSeconds = 2 * 24 * 3600
 
@@ -41,7 +41,7 @@ public enum CloseTabsCommand {
     ///
     /// `commandKeys` is the target device's `availableCommands[close-uri]` value: a JSON
     /// Sync 1.5 record encrypted with kSync that wraps the device's WebPush keys.
-    public static func encryptedPayload(
+    static func encryptedPayload(
         urls: [URL],
         commandKeys: String,
         syncKey: ScopedKey,
