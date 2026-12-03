@@ -332,6 +332,9 @@ final class AppModel: ObservableObject {
         guard canCloseTabs(on: device) else { return }
         if !isDemoMode {
             guard let credentials, let fxaDeviceID = device.closeTabsDeviceID else { return }
+            // Finish sending even if the user just switched to Safari.
+            let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Close tab")
+            defer { UIApplication.shared.endBackgroundTask(backgroundTask) }
             do {
                 try await client.closeTabs(urls: [tab.url], onDevice: fxaDeviceID, credentials: credentials)
             } catch {

@@ -306,6 +306,17 @@ private struct TabRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .swipeActions(edge: .leading) {
+            if let onClose {
+                Button {
+                    openURL(tab.url)
+                    onClose()
+                } label: {
+                    Label("Move to Safari", systemImage: "safari")
+                }
+                .tint(.blue)
+            }
+        }
         .swipeActions(edge: .trailing) {
             if let onClose {
                 Button(role: .destructive, action: onClose) {
