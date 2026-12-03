@@ -3,14 +3,12 @@ import Foundation
 
 public enum HawkError: Error, LocalizedError, Equatable {
     case missingHost
-    case unsupportedScheme(String?)
     case invalidTimestamp
     case invalidHeaderField
 
     public var errorDescription: String? {
         switch self {
         case .missingHost: return "URL is missing a host for Hawk authentication."
-        case .unsupportedScheme(let scheme): return "Unsupported URL scheme for Hawk: \(scheme ?? "nil")."
         case .invalidTimestamp: return "Invalid timestamp for Hawk authentication."
         case .invalidHeaderField: return "Invalid characters in Hawk header parameter."
         }
@@ -41,17 +39,7 @@ public struct HawkAuth: Sendable {
             throw HawkError.missingHost
         }
 
-        let port: Int
-        if let explicitPort = url.port {
-            port = explicitPort
-        } else if url.scheme?.lowercased() == "https" {
-            port = 443
-        } else if url.scheme?.lowercased() == "http" {
-            port = 80
-        } else {
-            throw HawkError.unsupportedScheme(url.scheme)
-        }
-
+        let port = url.port ?? (url.scheme?.lowercased() == "http" ? 80 : 443)
         let pathAndQuery = requestResource(from: url)
         let normalized = [
             "hawk.1.header",
@@ -81,11 +69,7 @@ public struct HawkAuth: Sendable {
     }
 
     public static func randomNonce() -> String {
-        var bytes = [UInt8](repeating: 0, count: 6)
-        for i in bytes.indices {
-            bytes[i] = UInt8.random(in: 0...255)
-        }
-        return Base64URL.encode(Data(bytes))
+        Base64URL.encode(randomBytes(6))
     }
 
     private static func isSafeHeaderValue(_ value: String) -> Bool {

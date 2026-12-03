@@ -18,6 +18,32 @@ public enum Base64URL {
         }
         return Data(base64Encoded: base64)
     }
+
+    /// Whether `value` is 1 to `maxLength` base64url characters, safe to put in a URL path or fragment.
+    static func isToken(_ value: String, maxLength: Int) -> Bool {
+        (1...maxLength).contains(value.count) && value.unicodeScalars.allSatisfy { scalar in
+            (scalar >= "A" && scalar <= "Z") ||
+            (scalar >= "a" && scalar <= "z") ||
+            (scalar >= "0" && scalar <= "9") ||
+            scalar == "-" || scalar == "_"
+        }
+    }
+}
+
+func randomBytes(_ count: Int) -> Data {
+    Data((0..<count).map { _ in UInt8.random(in: 0...255) })
+}
+
+extension URLComponents {
+    /// Whether the URL uses one of `schemes`, has a host, and has no user or password,
+    /// which could disguise the real host (`https://trusted.com@evil.example`).
+    public func isWebURL(schemes: Set<String> = ["https"]) -> Bool {
+        guard let scheme = scheme?.lowercased(), schemes.contains(scheme),
+              let host, !host.isEmpty else {
+            return false
+        }
+        return user == nil && password == nil
+    }
 }
 
 public enum HexEncoding {

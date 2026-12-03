@@ -1,42 +1,15 @@
 import CryptoKit
 import Foundation
 
-public struct FxAConfig: Equatable, Sendable {
-    public let contentServerURL: URL
-    public let authServerURL: URL
-    public let oauthServerURL: URL
-    public let profileServerURL: URL
-    public let tokenServerURL: URL
-    public let clientID: String
-    public let redirectURI: String
-
-    public static let firefoxIOS = FxAConfig(
-        contentServerURL: URL(string: "https://accounts.firefox.com")!,
-        authServerURL: URL(string: "https://api.accounts.firefox.com")!,
-        oauthServerURL: URL(string: "https://oauth.accounts.firefox.com")!,
-        profileServerURL: URL(string: "https://profile.accounts.firefox.com")!,
-        tokenServerURL: URL(string: "https://token.services.mozilla.com/1.0/sync/1.5")!,
-        clientID: "1b1a3e44c54fbb58",
-        redirectURI: "urn:ietf:wg:oauth:2.0:oob:oauth-redirect-webchannel"
-    )
-
-    public init(
-        contentServerURL: URL,
-        authServerURL: URL = URL(string: "https://api.accounts.firefox.com")!,
-        oauthServerURL: URL,
-        profileServerURL: URL,
-        tokenServerURL: URL,
-        clientID: String,
-        redirectURI: String
-    ) {
-        self.contentServerURL = contentServerURL
-        self.authServerURL = authServerURL
-        self.oauthServerURL = oauthServerURL
-        self.profileServerURL = profileServerURL
-        self.tokenServerURL = tokenServerURL
-        self.clientID = clientID
-        self.redirectURI = redirectURI
-    }
+/// Mozilla Accounts and Sync endpoints, and the OAuth client Firefox for iOS uses.
+public enum FxAConfig {
+    public static let contentServerURL = URL(string: "https://accounts.firefox.com")!
+    static let authServerURL = URL(string: "https://api.accounts.firefox.com")!
+    static let oauthServerURL = URL(string: "https://oauth.accounts.firefox.com")!
+    static let profileServerURL = URL(string: "https://profile.accounts.firefox.com")!
+    static let tokenServerURL = URL(string: "https://token.services.mozilla.com/1.0/sync/1.5")!
+    public static let clientID = "1b1a3e44c54fbb58"
+    public static let redirectURI = "urn:ietf:wg:oauth:2.0:oob:oauth-redirect-webchannel"
 }
 
 public enum FxAScope {
@@ -45,35 +18,30 @@ public enum FxAScope {
 }
 
 public struct FxAPendingOAuthFlow: Sendable {
+    private static let scope = "\(FxAScope.profile) \(FxAScope.oldSync)"
+
     public let state: String
     public let codeVerifier: String
     public let codeChallenge: String
     public let keysJWKParameter: String
     public let privateKey: P256.KeyAgreement.PrivateKey
-    public let scopes: [String]
 
-    public init(scopes: [String] = [FxAScope.profile, FxAScope.oldSync]) throws {
-        self.state = Self.randomBase64URL(byteCount: 16)
-        self.codeVerifier = Self.randomBase64URL(byteCount: 43)
+    public init() throws {
+        self.state = Base64URL.encode(randomBytes(16))
+        self.codeVerifier = Base64URL.encode(randomBytes(43))
         let challengeDigest = SHA256.hash(data: Data(codeVerifier.utf8))
         self.codeChallenge = Base64URL.encode(Data(challengeDigest))
         let key = P256.KeyAgreement.PrivateKey()
         self.privateKey = key
         self.keysJWKParameter = try ScopedKeysJWE.encodedKeysJWKParameter(from: key)
-        self.scopes = scopes
     }
 
-    public func authorizationURL(config: FxAConfig = .firefoxIOS) throws -> URL {
-        var components = URLComponents(
-            url: config.contentServerURL.appendingPathComponent("authorization"),
-            resolvingAgainstBaseURL: false
-        )
-        components?.queryItems = [
-            URLQueryItem(name: "action", value: "email"),
-            URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "client_id", value: config.clientID),
+    /// The OAuth parameters shared by the email sign-in and pairing v1 pages.
+    private var oauthQueryItems: [URLQueryItem] {
+        [
+            URLQueryItem(name: "client_id", value: FxAConfig.clientID),
             URLQueryItem(name: "state", value: state),
-            URLQueryItem(name: "scope", value: scopes.joined(separator: " ")),
+            URLQueryItem(name: "scope", value: Self.scope),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "code_challenge", value: codeChallenge),
             URLQueryItem(name: "access_type", value: "offline"),
@@ -82,6 +50,17 @@ public struct FxAPendingOAuthFlow: Sendable {
             URLQueryItem(name: "service", value: "sync"),
             URLQueryItem(name: "entrypoint", value: "firefox-sync-tabs-ios"),
         ]
+    }
+
+    public func authorizationURL() throws -> URL {
+        var components = URLComponents(
+            url: FxAConfig.contentServerURL.appendingPathComponent("authorization"),
+            resolvingAgainstBaseURL: false
+        )
+        components?.queryItems = [
+            URLQueryItem(name: "action", value: "email"),
+            URLQueryItem(name: "response_type", value: "code"),
+        ] + oauthQueryItems
         guard let url = components?.url else {
             throw FxAClientError.invalidURL
         }
@@ -103,20 +82,16 @@ public struct FxAPendingOAuthFlow: Sendable {
 
     /// Strictly validates a Mozilla Accounts pairing QR URL (`https://accounts.firefox.com/pair#...`)
     /// and extracts only the validated fragment parameters (`channel_id`, `channel_key`, optional `v`).
-    public static func parsePairingQR(_ scannedURL: URL, config: FxAConfig = .firefoxIOS) throws -> ParsedPairingQR {
-        guard let components = URLComponents(url: scannedURL, resolvingAgainstBaseURL: false) else {
-            throw FxAClientError.invalidPairingURL("Invalid pairing URL.")
+    public static func parsePairingQR(_ scannedURL: URL) throws -> ParsedPairingQR {
+        guard let components = URLComponents(url: scannedURL, resolvingAgainstBaseURL: false),
+              components.isWebURL() else {
+            throw FxAClientError.invalidPairingURL("Pairing URL must be an HTTPS link without credentials.")
         }
-        guard components.scheme?.lowercased() == "https" else {
-            throw FxAClientError.invalidPairingURL("Pairing URL must use HTTPS.")
-        }
-        guard components.user == nil, components.password == nil else {
-            throw FxAClientError.invalidPairingURL("Pairing URL must not contain user credentials.")
-        }
-        guard components.host?.lowercased() == config.contentServerURL.host?.lowercased(),
-              components.port == config.contentServerURL.port else {
+        let contentServer = FxAConfig.contentServerURL
+        guard components.host?.lowercased() == contentServer.host?.lowercased(),
+              components.port == contentServer.port else {
             throw FxAClientError.invalidPairingURL(
-                "QR code does not point to \(config.contentServerURL.host ?? "accounts.firefox.com")."
+                "QR code does not point to \(contentServer.host ?? "accounts.firefox.com")."
             )
         }
         guard components.path == "/pair" else {
@@ -133,108 +108,61 @@ public struct FxAPendingOAuthFlow: Sendable {
                 throw FxAClientError.invalidPairingURL("Malformed pairing QR fragment.")
             }
             let key = String(parts[0])
-            let value = String(parts[1])
             guard params[key] == nil else {
                 throw FxAClientError.invalidPairingURL("Duplicate parameter '\(key)' in pairing QR.")
             }
-            params[key] = value
+            params[key] = String(parts[1])
         }
 
-        let allowedKeys: Set<String> = ["channel_id", "channel_key", "v"]
-        guard Set(params.keys).isSubset(of: allowedKeys) else {
+        guard Set(params.keys).isSubset(of: ["channel_id", "channel_key", "v"]) else {
             throw FxAClientError.invalidPairingURL("Pairing QR contains unexpected parameters.")
         }
 
-        guard let channelID = params["channel_id"], isValidPairingToken(channelID),
-              let channelKey = params["channel_key"], isValidPairingToken(channelKey) else {
+        guard let channelID = params["channel_id"], Base64URL.isToken(channelID, maxLength: 256),
+              let channelKey = params["channel_key"], Base64URL.isToken(channelKey, maxLength: 256) else {
             throw FxAClientError.invalidPairingURL("Pairing QR has invalid or missing channel_id/channel_key.")
         }
 
         let version: Int
-        if let vStr = params["v"] {
-            if vStr == "2" {
-                version = 2
-            } else if vStr == "1" {
-                version = 1
-            } else {
-                throw FxAClientError.invalidPairingURL("Unsupported pairing QR version: \(vStr).")
-            }
-        } else {
+        switch params["v"] {
+        case nil, "1":
             version = 1
+        case "2":
+            version = 2
+        case let other?:
+            throw FxAClientError.invalidPairingURL("Unsupported pairing QR version: \(other).")
         }
 
         return ParsedPairingQR(channelID: channelID, channelKey: channelKey, version: version)
     }
 
-    /// Rebuilds a canonical pairing URL from `config.contentServerURL` and validated fragment fields only.
-    public func pairingWebViewURL(from scannedURL: URL, config: FxAConfig = .firefoxIOS) throws -> (url: URL, isV2: Bool) {
-        let parsed = try Self.parsePairingQR(scannedURL, config: config)
+    /// Rebuilds a canonical pairing URL from `FxAConfig.contentServerURL` and validated fragment fields only.
+    public func pairingWebViewURL(from scannedURL: URL) throws -> (url: URL, isV2: Bool) {
+        let parsed = try Self.parsePairingQR(scannedURL)
+        let isV2 = parsed.version == 2
 
-        if parsed.version == 2 {
-            var components = URLComponents(
-                url: config.contentServerURL.appendingPathComponent("pair"),
-                resolvingAgainstBaseURL: false
-            )
-            components?.queryItems = [
-                URLQueryItem(name: "embed", value: "customtab"),
-            ]
-            components?.percentEncodedFragment = parsed.canonicalFragment
-            guard let url = components?.url else {
-                throw FxAClientError.invalidURL
-            }
-            return (url, true)
-        }
-
-        // Pairing v1: canonical /pair/supp with our OAuth query parameters and the validated fragment.
+        // Pairing v2 gets its OAuth parameters over the WebChannel (`pairingStartParameters`);
+        // pairing v1 takes them in the query of /pair/supp.
         var components = URLComponents(
-            url: config.contentServerURL.appendingPathComponent("pair/supp"),
+            url: FxAConfig.contentServerURL.appendingPathComponent(isV2 ? "pair" : "pair/supp"),
             resolvingAgainstBaseURL: false
         )
-        components?.queryItems = [
-            URLQueryItem(name: "client_id", value: config.clientID),
-            URLQueryItem(name: "state", value: state),
-            URLQueryItem(name: "scope", value: scopes.joined(separator: " ")),
-            URLQueryItem(name: "code_challenge_method", value: "S256"),
-            URLQueryItem(name: "code_challenge", value: codeChallenge),
-            URLQueryItem(name: "access_type", value: "offline"),
-            URLQueryItem(name: "keys_jwk", value: keysJWKParameter),
-            URLQueryItem(name: "context", value: "oauth_webchannel_v1"),
-            URLQueryItem(name: "service", value: "sync"),
-            URLQueryItem(name: "entrypoint", value: "firefox-sync-tabs-ios"),
-        ]
+        components?.queryItems = isV2 ? [URLQueryItem(name: "embed", value: "customtab")] : oauthQueryItems
         components?.percentEncodedFragment = parsed.canonicalFragment
         guard let url = components?.url else {
             throw FxAClientError.invalidURL
         }
-        return (url, false)
-    }
-
-    private static func isValidPairingToken(_ value: String) -> Bool {
-        guard (1...256).contains(value.count) else { return false }
-        return value.unicodeScalars.allSatisfy { scalar in
-            (scalar >= "A" && scalar <= "Z") ||
-            (scalar >= "a" && scalar <= "z") ||
-            (scalar >= "0" && scalar <= "9") ||
-            scalar == "-" || scalar == "_"
-        }
+        return (url, isV2)
     }
 
     public var pairingStartParameters: [String: String] {
         [
             "state": state,
-            "scope": scopes.joined(separator: " "),
+            "scope": Self.scope,
             "code_challenge": codeChallenge,
             "code_challenge_method": "S256",
             "keys_jwk": keysJWKParameter,
         ]
-    }
-
-    private static func randomBase64URL(byteCount: Int) -> String {
-        var bytes = [UInt8](repeating: 0, count: byteCount)
-        for i in bytes.indices {
-            bytes[i] = UInt8.random(in: 0...255)
-        }
-        return Base64URL.encode(Data(bytes))
     }
 }
 
@@ -421,20 +349,15 @@ public actor FirefoxSyncClient {
         let cryptoKeys: CryptoKeysPayload
     }
 
-    private let config: FxAConfig
-    private let injectedSession: URLSession?
     // Created lazily on the actor's executor: building a URLSession performs I/O, and the
     // initializer runs synchronously on the caller's thread (often the main actor).
-    private lazy var session: URLSession = injectedSession ?? Self.makeDefaultSession()
+    private lazy var session: URLSession = Self.makeSession()
     private var clockSkewSeconds: Int64 = 0
     private var cachedStorage: CachedStorageSession?
 
-    public init(config: FxAConfig = .firefoxIOS, session: URLSession? = nil) {
-        self.config = config
-        self.injectedSession = session
-    }
+    public init() {}
 
-    private static func makeDefaultSession() -> URLSession {
+    private static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
@@ -453,14 +376,16 @@ public actor FirefoxSyncClient {
             throw FxAClientError.oauthStateMismatch
         }
 
-        let tokenURL = config.oauthServerURL.appendingPathComponent("v1/token")
-        let body: [String: Any] = [
-            "grant_type": "authorization_code",
-            "client_id": config.clientID,
-            "code": code,
-            "code_verifier": pendingFlow.codeVerifier,
-        ]
-        let tokenResponse: OAuthTokenResponse = try await postJSON(url: tokenURL, body: body)
+        let tokenData = try await send(fxaRequest(
+            FxAConfig.oauthServerURL.appendingPathComponent("v1/token"),
+            json: [
+                "grant_type": "authorization_code",
+                "client_id": FxAConfig.clientID,
+                "code": code,
+                "code_verifier": pendingFlow.codeVerifier,
+            ]
+        ))
+        let tokenResponse = try JSONDecoder().decode(OAuthTokenResponse.self, from: tokenData)
 
         // Destroy the initial broad access token, matching mozilla/application-services.
         await destroyAccessTokenQuietly(tokenResponse.accessToken)
@@ -502,11 +427,12 @@ public actor FirefoxSyncClient {
         }
     }
 
+    /// Fetches tabs from the user's other active devices. When `knownTabsCollectionModified` is
+    /// set and the tabs collection has not changed since, skips the fetch (`didSkipUnchanged`).
     public func fetchSyncedTabs(
         credentials: FxAAccountCredentials,
-        localDevice: LocalDeviceInfo? = nil,
-        knownTabsCollectionModified: Double? = nil,
-        forceFullFetch: Bool = true
+        localDevice: LocalDeviceInfo,
+        knownTabsCollectionModified: Double?
     ) async throws -> SyncedTabsFetchResult {
         let storageSession = try await activeStorageSession(credentials: credentials)
         let tokenServerResponse = storageSession.token
@@ -514,28 +440,20 @@ public actor FirefoxSyncClient {
 
         // Register a minimal FxA device + Sync `clients` record (and refresh it weekly) so
         // Firefox Desktop sees `numClients > 1` and enables its 5-second tab quick-write.
-        var workingCredentials = credentials
-        var updatedCredentials: FxAAccountCredentials?
-        if let localDevice {
-            if let refreshed = await ensureClientRegistered(
-                credentials: workingCredentials,
-                localDevice: localDevice,
-                apiEndpoint: tokenServerResponse.apiEndpoint,
-                token: tokenServerResponse,
-                cryptoKeys: cryptoKeys
-            ) {
-                workingCredentials = refreshed
-                updatedCredentials = refreshed
-            }
-        }
+        let updatedCredentials = await ensureClientRegistered(
+            credentials: credentials,
+            localDevice: localDevice,
+            apiEndpoint: tokenServerResponse.apiEndpoint,
+            token: tokenServerResponse,
+            cryptoKeys: cryptoKeys
+        )
 
         let collections = try? await fetchInfoCollections(
             apiEndpoint: tokenServerResponse.apiEndpoint,
             token: tokenServerResponse
         )
         let currentTabsModified = collections?["tabs"]
-        if !forceFullFetch,
-           let knownTabsCollectionModified,
+        if let knownTabsCollectionModified,
            let currentTabsModified,
            currentTabsModified <= knownTabsCollectionModified {
             return SyncedTabsFetchResult(
@@ -622,20 +540,16 @@ public actor FirefoxSyncClient {
             syncKey: credentials.syncKey
         )
 
-        let url = config.authServerURL.appendingPathComponent("v1/account/devices/invoke_command")
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(credentials.refreshToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "command": CloseTabsCommand.name,
-            "target": fxaDeviceID,
-            "payload": payload,
-            "ttl": CloseTabsCommand.ttlSeconds,
-        ] as [String: Any])
-        let (data, response) = try await performRequest(request, maxBytes: Self.maxControlResponseBytes)
-        try validateHTTP(response: response, data: data)
+        _ = try await send(fxaRequest(
+            FxAConfig.authServerURL.appendingPathComponent("v1/account/devices/invoke_command"),
+            bearer: credentials.refreshToken,
+            json: [
+                "command": CloseTabsCommand.name,
+                "target": fxaDeviceID,
+                "payload": payload,
+                "ttl": CloseTabsCommand.ttlSeconds,
+            ]
+        ))
     }
 
     public func clearCachedSession() {
@@ -667,10 +581,11 @@ public actor FirefoxSyncClient {
     /// Revokes the OAuth refresh token on Mozilla's servers. Returns `true` if revocation succeeded.
     public func destroyRefreshToken(_ refreshToken: String) async -> Bool {
         cachedStorage = nil
-        let url = config.oauthServerURL.appendingPathComponent("v1/destroy")
-        let body: [String: Any] = ["refresh_token": refreshToken]
         do {
-            _ = try await postJSONRaw(url: url, body: body, maxBytes: Self.maxControlResponseBytes)
+            _ = try await send(fxaRequest(
+                FxAConfig.oauthServerURL.appendingPathComponent("v1/destroy"),
+                json: ["refresh_token": refreshToken]
+            ))
             return true
         } catch {
             return false
@@ -722,21 +637,11 @@ public actor FirefoxSyncClient {
     }
 
     public static func isValidSyncRecordID(_ value: String) -> Bool {
-        guard (1...64).contains(value.count) else { return false }
-        return value.unicodeScalars.allSatisfy { scalar in
-            (scalar >= "A" && scalar <= "Z") ||
-            (scalar >= "a" && scalar <= "z") ||
-            (scalar >= "0" && scalar <= "9") ||
-            scalar == "-" || scalar == "_"
-        }
+        Base64URL.isToken(value, maxLength: 64)
     }
 
     public static func randomSyncClientID() -> String {
-        var bytes = [UInt8](repeating: 0, count: 9) // 9 bytes -> 12 base64url chars (standard Sync GUID)
-        for i in bytes.indices {
-            bytes[i] = UInt8.random(in: 0...255)
-        }
-        return Base64URL.encode(Data(bytes))
+        Base64URL.encode(randomBytes(9)) // 9 bytes -> 12 base64url chars (standard Sync GUID)
     }
 
     // MARK: - Private HTTP Helpers
@@ -837,7 +742,6 @@ public actor FirefoxSyncClient {
         existingDeviceID: String?,
         localDevice: LocalDeviceInfo
     ) async throws -> String {
-        let url = config.authServerURL.appendingPathComponent("v1/account/device")
         var body: [String: Any] = [
             "name": localDevice.name,
             "type": localDevice.type,
@@ -845,15 +749,11 @@ public actor FirefoxSyncClient {
         if let existingDeviceID, !existingDeviceID.isEmpty {
             body["id"] = existingDeviceID
         }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(refreshToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await performRequest(request, maxBytes: Self.maxControlResponseBytes)
-        try validateHTTP(response: response, data: data)
+        let data = try await send(fxaRequest(
+            FxAConfig.authServerURL.appendingPathComponent("v1/account/device"),
+            bearer: refreshToken,
+            json: body
+        ))
         let decoded = try JSONDecoder().decode(RegisterDeviceResponse.self, from: data)
         guard !decoded.id.isEmpty else {
             throw FxAClientError.invalidResponse
@@ -894,7 +794,6 @@ public actor FirefoxSyncClient {
             payload: encryptedPayloadString,
             ttl: Self.clientRecordTTLSeconds
         )
-        let bsoBody = try JSONEncoder().encode(bso)
         let url = try Self.validatedStorageURL(
             apiEndpoint: apiEndpoint,
             path: "storage/clients/\(syncClientID)"
@@ -903,8 +802,7 @@ public actor FirefoxSyncClient {
             method: "PUT",
             url: url,
             token: token,
-            body: bsoBody,
-            contentType: "application/json",
+            jsonBody: try JSONEncoder().encode(bso),
             maxBytes: Self.maxControlResponseBytes
         )
     }
@@ -928,7 +826,7 @@ public actor FirefoxSyncClient {
 
     private func fetchActiveFxADevices(refreshToken: String) async throws -> [FxADeviceRecord] {
         var components = URLComponents(
-            url: config.authServerURL.appendingPathComponent("v1/account/devices"),
+            url: FxAConfig.authServerURL.appendingPathComponent("v1/account/devices"),
             resolvingAgainstBaseURL: false
         )
         let cutoffMillis = max(
@@ -941,12 +839,7 @@ public actor FirefoxSyncClient {
         guard let url = components?.url else {
             throw FxAClientError.invalidURL
         }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(refreshToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await performRequest(request, maxBytes: Self.maxControlResponseBytes)
-        try validateHTTP(response: response, data: data)
+        let data = try await send(fxaRequest(url, bearer: refreshToken))
         return try JSONDecoder().decode([FxADeviceRecord].self, from: data)
     }
 
@@ -973,13 +866,9 @@ public actor FirefoxSyncClient {
             return []
         }
         let bsos = try JSONDecoder().decode([SyncBSO].self, from: clientsData)
-        var records: [SyncClientRecord] = []
-        for bso in bsos {
-            if let record = try? TabsBSODecoder.decryptClientRecord(bso: bso, clientsKeyBundle: clientsKeyBundle) {
-                records.append(record)
-            }
+        return bsos.compactMap { bso in
+            try? TabsBSODecoder.decryptClientRecord(bso: bso, clientsKeyBundle: clientsKeyBundle)
         }
-        return records
     }
 
     private func fetchProfile(refreshToken: String) async throws -> ProfileResponse {
@@ -988,43 +877,37 @@ public actor FirefoxSyncClient {
             scope: FxAScope.profile,
             ttl: 300
         )
-        let url = config.profileServerURL.appendingPathComponent("v1/profile")
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await performRequest(request, maxBytes: Self.maxControlResponseBytes)
-        try validateHTTP(response: response, data: data)
+        let data = try await send(fxaRequest(
+            FxAConfig.profileServerURL.appendingPathComponent("v1/profile"),
+            bearer: accessToken
+        ))
         return try JSONDecoder().decode(ProfileResponse.self, from: data)
     }
 
     private func mintAccessToken(refreshToken: String, scope: String, ttl: Int) async throws -> String {
-        let tokenURL = config.oauthServerURL.appendingPathComponent("v1/token")
-        let body: [String: Any] = [
-            "grant_type": "refresh_token",
-            "client_id": config.clientID,
-            "refresh_token": refreshToken,
-            "scope": scope,
-            "ttl": ttl,
-        ]
-        let response: OAuthTokenResponse = try await postJSON(url: tokenURL, body: body)
-        return response.accessToken
+        let data = try await send(fxaRequest(
+            FxAConfig.oauthServerURL.appendingPathComponent("v1/token"),
+            json: [
+                "grant_type": "refresh_token",
+                "client_id": FxAConfig.clientID,
+                "refresh_token": refreshToken,
+                "scope": scope,
+                "ttl": ttl,
+            ]
+        ))
+        return try JSONDecoder().decode(OAuthTokenResponse.self, from: data).accessToken
     }
 
     private func destroyAccessTokenQuietly(_ token: String) async {
-        let url = config.oauthServerURL.appendingPathComponent("v1/destroy")
-        _ = try? await postJSONRaw(url: url, body: ["token": token], maxBytes: Self.maxControlResponseBytes)
+        _ = try? await send(fxaRequest(
+            FxAConfig.oauthServerURL.appendingPathComponent("v1/destroy"),
+            json: ["token": token]
+        ))
     }
 
     private func fetchTokenserverToken(accessToken: String, keyID: String) async throws -> TokenserverResponse {
-        guard Self.isSafeHeaderToken(keyID) else {
-            throw JWEError.invalidScopedKey
-        }
-        var request = URLRequest(url: config.tokenServerURL)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        var request = try fxaRequest(FxAConfig.tokenServerURL, bearer: accessToken)
         request.setValue(keyID, forHTTPHeaderField: "X-KeyID")
-        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await performRequest(request, maxBytes: Self.maxControlResponseBytes)
         if let http = response as? HTTPURLResponse,
@@ -1039,8 +922,7 @@ public actor FirefoxSyncClient {
         method: String,
         url: URL,
         token: TokenserverResponse,
-        body: Data? = nil,
-        contentType: String? = nil,
+        jsonBody: Data? = nil,
         maxBytes: Int,
         allowRetry: Bool = true
     ) async throws -> Data {
@@ -1057,11 +939,9 @@ public actor FirefoxSyncClient {
         request.httpMethod = method
         request.setValue(authHeader, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let contentType {
-            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        }
-        if let body {
-            request.httpBody = body
+        if let jsonBody {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = jsonBody
         }
 
         let (data, response) = try await performRequest(request, maxBytes: maxBytes)
@@ -1076,8 +956,7 @@ public actor FirefoxSyncClient {
                     method: method,
                     url: url,
                     token: token,
-                    body: body,
-                    contentType: contentType,
+                    jsonBody: jsonBody,
                     maxBytes: maxBytes,
                     allowRetry: false
                 )
@@ -1088,19 +967,24 @@ public actor FirefoxSyncClient {
         return data
     }
 
-    private func postJSON<T: Decodable>(url: URL, body: [String: Any]) async throws -> T {
-        let data = try await postJSONRaw(url: url, body: body, maxBytes: Self.maxControlResponseBytes)
-        return try JSONDecoder().decode(T.self, from: data)
+    /// A Mozilla Accounts or Tokenserver request: a GET, or a POST when `json` is set.
+    private func fxaRequest(_ url: URL, bearer: String? = nil, json: [String: Any]? = nil) throws -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = json == nil ? "GET" : "POST"
+        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
+        if let bearer {
+            request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+        }
+        if let json {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
+        return request
     }
 
-    private func postJSONRaw(url: URL, body: [String: Any], maxBytes: Int) async throws -> Data {
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await performRequest(request, maxBytes: maxBytes)
+    /// Sends a Mozilla Accounts request and returns the response body, throwing on HTTP errors.
+    private func send(_ request: URLRequest) async throws -> Data {
+        let (data, response) = try await performRequest(request, maxBytes: Self.maxControlResponseBytes)
         try validateHTTP(response: response, data: data)
         return data
     }
@@ -1141,15 +1025,11 @@ private struct OAuthTokenResponse: Decodable {
     let accessToken: String
     let refreshToken: String?
     let keysJWE: String?
-    let scope: String
-    let expiresIn: Int?
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
         case refreshToken = "refresh_token"
         case keysJWE = "keys_jwe"
-        case scope
-        case expiresIn = "expires_in"
     }
 }
 
@@ -1168,7 +1048,6 @@ private struct TokenserverResponse: Decodable {
 }
 
 private struct ProfileResponse: Decodable {
-    let uid: String
     let email: String
     let displayName: String?
 }

@@ -1,3 +1,4 @@
+import FirefoxSyncCore
 import SwiftUI
 import UIKit
 
@@ -9,16 +10,7 @@ private final class HTTPSOnlyRedirectDelegate: NSObject, URLSessionTaskDelegate,
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        guard let url = request.url,
-              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.scheme?.lowercased() == "https",
-              let host = components.host, !host.isEmpty,
-              components.user == nil,
-              components.password == nil else {
-            completionHandler(nil)
-            return
-        }
-        completionHandler(request)
+        completionHandler(request.url.map(FaviconLoader.isSafeHTTPS) == true ? request : nil)
     }
 }
 
@@ -61,7 +53,7 @@ actor FaviconLoader {
 
     private func candidateURLs(iconURL: URL?, pageURL: URL) -> [URL] {
         var result: [URL] = []
-        if let iconURL, isSafeHTTPS(iconURL) {
+        if let iconURL, Self.isSafeHTTPS(iconURL) {
             result.append(iconURL)
         }
         if let fallback = fallbackFaviconURL(for: pageURL), !result.contains(fallback) {
@@ -72,29 +64,19 @@ actor FaviconLoader {
 
     private func fallbackFaviconURL(for pageURL: URL) -> URL? {
         guard let components = URLComponents(url: pageURL, resolvingAgainstBaseURL: false),
-              components.scheme?.lowercased() == "https",
-              let host = components.host, !host.isEmpty,
-              components.user == nil,
-              components.password == nil else {
+              components.isWebURL() else {
             return nil
         }
         var favicon = URLComponents()
         favicon.scheme = "https"
-        favicon.host = host
+        favicon.host = components.host
         favicon.port = components.port
         favicon.path = "/favicon.ico"
         return favicon.url
     }
 
-    private func isSafeHTTPS(_ url: URL) -> Bool {
-        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.scheme?.lowercased() == "https",
-              let host = components.host, !host.isEmpty,
-              components.user == nil,
-              components.password == nil else {
-            return false
-        }
-        return true
+    static func isSafeHTTPS(_ url: URL) -> Bool {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.isWebURL() == true
     }
 
     private func fetchSingle(url: URL) async -> UIImage? {

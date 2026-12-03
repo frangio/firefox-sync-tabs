@@ -119,14 +119,14 @@ private struct FxAWebView: UIViewRepresentable {
         @MainActor
         func startFlow(in webView: WKWebView) {
             do {
-                let flow = try FxAPendingOAuthFlow(scopes: [FxAScope.profile, FxAScope.oldSync])
+                let flow = try FxAPendingOAuthFlow()
                 pendingFlow = flow
                 switch mode {
                 case .email:
-                    let url = try flow.authorizationURL(config: .firefoxIOS)
+                    let url = try flow.authorizationURL()
                     webView.load(URLRequest(url: url))
                 case .pairing(let scannedURL):
-                    let (url, isV2) = try flow.pairingWebViewURL(from: scannedURL, config: .firefoxIOS)
+                    let (url, isV2) = try flow.pairingWebViewURL(from: scannedURL)
                     isPairingV2 = isV2
                     webView.load(URLRequest(url: url))
                 }
@@ -151,15 +151,14 @@ private struct FxAWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            isLoading.wrappedValue = false
-            let nsError = error as NSError
-            if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
-                return
-            }
-            onError(error.localizedDescription)
+            navigationFailed(error)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            navigationFailed(error)
+        }
+
+        private func navigationFailed(_ error: Error) {
             isLoading.wrappedValue = false
             let nsError = error as NSError
             if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
@@ -183,7 +182,7 @@ private struct FxAWebView: UIViewRepresentable {
                 decisionHandler(.cancel)
                 return
             }
-            if url.absoluteString.hasPrefix(FxAConfig.firefoxIOS.redirectURI) {
+            if url.absoluteString.hasPrefix(FxAConfig.redirectURI) {
                 decisionHandler(.cancel)
                 return
             }
@@ -191,10 +190,8 @@ private struct FxAWebView: UIViewRepresentable {
             let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
             if isMainFrame {
                 guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                      components.scheme?.lowercased() == "https",
+                      components.isWebURL(),
                       components.port == nil,
-                      components.user == nil,
-                      components.password == nil,
                       let host = components.host?.lowercased(),
                       Self.allowedSignInHosts.contains(host) else {
                     decisionHandler(.cancel)
@@ -215,8 +212,8 @@ private struct FxAWebView: UIViewRepresentable {
             }
 
             let origin = message.frameInfo.securityOrigin
-            let expectedHost = FxAConfig.firefoxIOS.contentServerURL.host?.lowercased()
-            let expectedPort = FxAConfig.firefoxIOS.contentServerURL.port ?? 0
+            let expectedHost = FxAConfig.contentServerURL.host?.lowercased()
+            let expectedPort = FxAConfig.contentServerURL.port ?? 0
             guard origin.`protocol` == "https",
                   origin.host.lowercased() == expectedHost,
                   origin.port == expectedPort else {

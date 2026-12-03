@@ -89,7 +89,7 @@ enum WebPushEncryption {
         ephemeralKey: P256.KeyAgreement.PrivateKey,
         salt: Data? = nil
     ) throws -> Data {
-        let salt = salt ?? Data((0..<16).map { _ in UInt8.random(in: 0...255) })
+        let salt = salt ?? randomBytes(16)
         let receiverPublic = receiverKey.x963Representation
         let senderPublic = ephemeralKey.publicKey.x963Representation
 

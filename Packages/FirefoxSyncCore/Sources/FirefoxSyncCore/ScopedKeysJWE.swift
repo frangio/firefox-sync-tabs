@@ -84,7 +84,6 @@ public struct ScopedKeysJWE: Sendable {
     private struct ProtectedHeader: Decodable {
         let alg: String
         let enc: String
-        let kid: String?
         let epk: ECPublicJWK?
         let apu: String?
         let apv: String?

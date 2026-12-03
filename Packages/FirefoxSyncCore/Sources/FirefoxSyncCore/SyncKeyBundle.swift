@@ -110,101 +110,17 @@ public struct SyncKeyBundle: Equatable, Sendable {
             throw SyncCryptoError.invalidIVLength
         }
 
-        var output = Data(count: ciphertext.count + kCCBlockSizeAES128)
-        var outLength: size_t = 0
-        let outputCapacity = output.count
-
-        let status = output.withUnsafeMutableBytes { outBytes in
-            ciphertext.withUnsafeBytes { inBytes in
-                iv.withUnsafeBytes { ivBytes in
-                    encryptionKey.withUnsafeBytes { keyBytes in
-                        CCCrypt(
-                            CCOperation(kCCDecrypt),
-                            CCAlgorithm(kCCAlgorithmAES),
-                            CCOptions(kCCOptionPKCS7Padding),
-                            keyBytes.baseAddress,
-                            encryptionKey.count,
-                            ivBytes.baseAddress,
-                            inBytes.baseAddress,
-                            ciphertext.count,
-                            outBytes.baseAddress,
-                            outputCapacity,
-                            &outLength
-                        )
-                    }
-                }
-            }
-        }
-
-        guard status == kCCSuccess else {
-            throw SyncCryptoError.decryptionFailed(status)
-        }
-        output.count = outLength
-        return output
-    }
-
-    public func decryptString(ciphertextBase64: String, ivBase64: String, hmacHex: String) throws -> String {
-        let plaintext = try decrypt(
-            ciphertextBase64: ciphertextBase64,
-            ivBase64: ivBase64,
-            hmacHex: hmacHex
-        )
-        guard let string = String(data: plaintext, encoding: .utf8) else {
-            throw SyncCryptoError.invalidUTF8
-        }
-        return string
+        return try aesCBC(CCOperation(kCCDecrypt), ciphertext, iv: iv)
     }
 
     /// Encrypts plaintext into a Sync 1.5 encrypted BSO payload (`ciphertext`, `IV`, `hmac`)
     /// using AES-256-CBC (PKCS#7 padding) and HMAC-SHA256 over the ASCII base64 `ciphertext`.
     public func encrypt(_ plaintext: Data, iv: Data? = nil) throws -> EncryptedBSOPayload {
-        let ivBytes: Data
-        if let iv {
-            guard iv.count == kCCBlockSizeAES128 else {
-                throw SyncCryptoError.invalidIVLength
-            }
-            ivBytes = iv
-        } else {
-            var generated = Data(count: kCCBlockSizeAES128)
-            for i in generated.indices {
-                generated[i] = UInt8.random(in: 0...255)
-            }
-            ivBytes = generated
+        let iv = iv ?? randomBytes(kCCBlockSizeAES128)
+        guard iv.count == kCCBlockSizeAES128 else {
+            throw SyncCryptoError.invalidIVLength
         }
-
-        var output = Data(count: plaintext.count + kCCBlockSizeAES128)
-        var outLength: size_t = 0
-        let outputCapacity = output.count
-
-        let status = output.withUnsafeMutableBytes { outBytes in
-            plaintext.withUnsafeBytes { inBytes in
-                ivBytes.withUnsafeBytes { ivPtr in
-                    encryptionKey.withUnsafeBytes { keyBytes in
-                        CCCrypt(
-                            CCOperation(kCCEncrypt),
-                            CCAlgorithm(kCCAlgorithmAES),
-                            CCOptions(kCCOptionPKCS7Padding),
-                            keyBytes.baseAddress,
-                            encryptionKey.count,
-                            ivPtr.baseAddress,
-                            inBytes.baseAddress,
-                            plaintext.count,
-                            outBytes.baseAddress,
-                            outputCapacity,
-                            &outLength
-                        )
-                    }
-                }
-            }
-        }
-
-        guard status == kCCSuccess else {
-            throw SyncCryptoError.encryptionFailed(status)
-        }
-        output.count = outLength
-
-        let ciphertextBase64 = output.base64EncodedString()
-        let ivBase64 = ivBytes.base64EncodedString()
+        let ciphertextBase64 = try aesCBC(CCOperation(kCCEncrypt), plaintext, iv: iv).base64EncodedString()
         let mac = Data(
             HMAC<SHA256>.authenticationCode(
                 for: Data(ciphertextBase64.utf8),
@@ -213,8 +129,45 @@ public struct SyncKeyBundle: Equatable, Sendable {
         )
         return EncryptedBSOPayload(
             ciphertext: ciphertextBase64,
-            iv: ivBase64,
+            iv: iv.base64EncodedString(),
             hmac: HexEncoding.encodeLower(mac)
         )
+    }
+
+    /// AES-256-CBC with PKCS#7 padding.
+    private func aesCBC(_ operation: CCOperation, _ input: Data, iv: Data) throws -> Data {
+        var output = Data(count: input.count + kCCBlockSizeAES128)
+        var outLength: size_t = 0
+        let outputCapacity = output.count
+
+        let status = output.withUnsafeMutableBytes { outBytes in
+            input.withUnsafeBytes { inBytes in
+                iv.withUnsafeBytes { ivBytes in
+                    encryptionKey.withUnsafeBytes { keyBytes in
+                        CCCrypt(
+                            operation,
+                            CCAlgorithm(kCCAlgorithmAES),
+                            CCOptions(kCCOptionPKCS7Padding),
+                            keyBytes.baseAddress,
+                            encryptionKey.count,
+                            ivBytes.baseAddress,
+                            inBytes.baseAddress,
+                            input.count,
+                            outBytes.baseAddress,
+                            outputCapacity,
+                            &outLength
+                        )
+                    }
+                }
+            }
+        }
+
+        guard status == kCCSuccess else {
+            throw operation == CCOperation(kCCEncrypt)
+                ? SyncCryptoError.encryptionFailed(status)
+                : SyncCryptoError.decryptionFailed(status)
+        }
+        output.count = outLength
+        return output
     }
 }

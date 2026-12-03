@@ -57,16 +57,16 @@ final class FirefoxSyncCoreTests: XCTestCase {
         let expectedCleartext = try XCTUnwrap(String(data: XCTUnwrap(Data(base64Encoded: expectedCleartextB64)), encoding: .utf8))
 
         let bundle = try SyncKeyBundle(encryptionKeyBase64: encKeyB64, hmacKeyBase64: hmacKeyB64)
-        let decrypted = try bundle.decryptString(
+        let decrypted = try bundle.decrypt(
             ciphertextBase64: ciphertextB64,
             ivBase64: ivB64,
             hmacHex: hmacHex.uppercased()
         )
-        XCTAssertEqual(decrypted, expectedCleartext)
+        XCTAssertEqual(String(decoding: decrypted, as: UTF8.self), expectedCleartext)
 
         // Tampered HMAC must fail before decryption.
         XCTAssertThrowsError(
-            try bundle.decryptString(
+            try bundle.decrypt(
                 ciphertextBase64: ciphertextB64,
                 ivBase64: ivB64,
                 hmacHex: "00" + String(hmacHex.dropFirst(2))
@@ -100,7 +100,7 @@ final class FirefoxSyncCoreTests: XCTestCase {
         let components = try XCTUnwrap(URLComponents(url: authURL, resolvingAgainstBaseURL: false))
         let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
 
-        XCTAssertEqual(query["client_id"], FxAConfig.firefoxIOS.clientID)
+        XCTAssertEqual(query["client_id"], FxAConfig.clientID)
         XCTAssertEqual(query["context"], "oauth_webchannel_v1")
         XCTAssertEqual(query["service"], "sync")
         XCTAssertEqual(query["access_type"], "offline")
@@ -182,21 +182,21 @@ final class FirefoxSyncCoreTests: XCTestCase {
     }
 
     func testTabURLValidationAndCryptoKeysIDBinding() throws {
-        XCTAssertNotNil(TabsBSODecoder.validatedTabURL(from: "https://example.com/path?a=1"))
-        XCTAssertNotNil(TabsBSODecoder.validatedTabURL(from: "http://example.com"))
-        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "javascript:alert(1)"))
-        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "file:///etc/passwd"))
-        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "about:config"))
-        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "https:///no-host"))
-        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "https://trusted.com@evil.example/login"))
-        XCTAssertNil(TabsBSODecoder.validatedTabURL(from: "https://user:pass@example.com/"))
+        XCTAssertNotNil(TabsBSODecoder.webURL(from: "https://example.com/path?a=1", schemes: ["http", "https"]))
+        XCTAssertNotNil(TabsBSODecoder.webURL(from: "http://example.com", schemes: ["http", "https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "javascript:alert(1)", schemes: ["http", "https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "file:///etc/passwd", schemes: ["http", "https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "about:config", schemes: ["http", "https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "https:///no-host", schemes: ["http", "https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "https://trusted.com@evil.example/login", schemes: ["http", "https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "https://user:pass@example.com/", schemes: ["http", "https"]))
 
-        XCTAssertNotNil(TabsBSODecoder.validatedIconURL(from: "https://example.com/favicon.ico"))
-        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "http://example.com/favicon.ico"))
-        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "page-icon:https://example.com/"))
-        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "data:image/png;base64,AAAA"))
-        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "https://user@example.com/favicon.ico"))
-        XCTAssertNil(TabsBSODecoder.validatedIconURL(from: "https:///favicon.ico"))
+        XCTAssertNotNil(TabsBSODecoder.webURL(from: "https://example.com/favicon.ico", schemes: ["https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "http://example.com/favicon.ico", schemes: ["https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "page-icon:https://example.com/", schemes: ["https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "data:image/png;base64,AAAA", schemes: ["https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "https://user@example.com/favicon.ico", schemes: ["https"]))
+        XCTAssertNil(TabsBSODecoder.webURL(from: "https:///favicon.ico", schemes: ["https"]))
 
         let keyBundle = try SyncKeyBundle(
             encryptionKey: Data(repeating: 0x11, count: 32),
@@ -354,59 +354,59 @@ final class FirefoxSyncCoreTests: XCTestCase {
             url: try XCTUnwrap(URL(string: "https://example.com")),
             lastUsed: Date(timeIntervalSince1970: 1_760_000_000)
         )
+        let windows = [SyncedWindow(id: "default", index: 1, tabs: [sampleTab])]
 
         let olderMac = SyncedDeviceTabs(
             id: "sync-mac-old",
             clientName: "Old Mac Name",
             modifiedAt: Date(timeIntervalSince1970: 1_700_000_000),
-            tabs: [sampleTab]
+            windows: windows
         )
         let newerMac = SyncedDeviceTabs(
             id: "sync-mac-new",
             clientName: "Stale Tab Record Name",
             modifiedAt: Date(timeIntervalSince1970: 1_760_000_000),
-            tabs: [sampleTab]
+            windows: windows
         )
         let directMatchDevice = SyncedDeviceTabs(
             id: "fxa-direct-2",
             clientName: "Firefox on Linux",
             modifiedAt: Date(timeIntervalSince1970: 1_750_000_000),
-            tabs: [sampleTab]
+            windows: windows
         )
         let orphanedOldPhone = SyncedDeviceTabs(
             id: "orphan-2019",
             clientName: "iPhone X (2019)",
             modifiedAt: Date(timeIntervalSince1970: 1_550_000_000),
-            tabs: [sampleTab]
+            windows: windows
         )
         let disconnectedClient = SyncedDeviceTabs(
             id: "sync-disconnected",
             clientName: "Old Work Laptop",
             modifiedAt: Date(timeIntervalSince1970: 1_650_000_000),
-            tabs: [sampleTab]
+            windows: windows
         )
         let selfDevice = SyncedDeviceTabs(
             id: "fxa-current",
             clientName: "This iPhone",
             modifiedAt: Date(timeIntervalSince1970: 1_760_000_500),
-            tabs: [sampleTab]
+            windows: windows
         )
 
         let fxaDevices = [
             FxADeviceRecord(
                 id: "fxa-mac-1",
                 name: "MacBook Pro \u{202E}",
-                type: "desktop",
                 isCurrentDevice: false,
                 availableCommands: [CloseTabsCommand.name: "{}"]
             ),
-            FxADeviceRecord(id: "fxa-direct-2", name: "", type: "desktop", isCurrentDevice: false),
-            FxADeviceRecord(id: "fxa-current", name: "This iPhone", type: "mobile", isCurrentDevice: true),
+            FxADeviceRecord(id: "fxa-direct-2", name: "", isCurrentDevice: false),
+            FxADeviceRecord(id: "fxa-current", name: "This iPhone", isCurrentDevice: true),
         ]
         let syncClients = [
-            SyncClientRecord(id: "sync-mac-old", fxaDeviceID: "fxa-mac-1", name: "Old Mac"),
-            SyncClientRecord(id: "sync-mac-new", fxaDeviceID: "fxa-mac-1", name: "MacBook Pro"),
-            SyncClientRecord(id: "sync-disconnected", fxaDeviceID: "fxa-removed-device", name: "Old Work Laptop"),
+            SyncClientRecord(id: "sync-mac-old", fxaDeviceID: "fxa-mac-1"),
+            SyncClientRecord(id: "sync-mac-new", fxaDeviceID: "fxa-mac-1"),
+            SyncClientRecord(id: "sync-disconnected", fxaDeviceID: "fxa-removed-device"),
         ]
 
         let filtered = ActiveDeviceFilter.filter(
@@ -507,7 +507,6 @@ final class FirefoxSyncCoreTests: XCTestCase {
         let decoded = try TabsBSODecoder.decryptClientRecord(bso: bso, clientsKeyBundle: keyBundle)
         XCTAssertEqual(decoded?.id, "AbCdEf0123_-")
         XCTAssertEqual(decoded?.fxaDeviceID, "deadbeef01234567")
-        XCTAssertEqual(decoded?.name, "FF Tabs (iPhone)")
 
         // Tampering with ciphertext must fail HMAC before decryption.
         XCTAssertThrowsError(

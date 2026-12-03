@@ -90,28 +90,13 @@ final class AppModel: ObservableObject {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return devices }
         return devices.compactMap { device in
-            let matchedWindows = device.windows.compactMap { window -> SyncedWindow? in
-                let matches = window.tabs.filter { tab in
-                    tab.displayTitle.localizedCaseInsensitiveContains(query) ||
-                    tab.url.absoluteString.localizedCaseInsensitiveContains(query) ||
-                    (tab.tabGroupName?.localizedCaseInsensitiveContains(query) ?? false)
-                }
-                guard !matches.isEmpty else { return nil }
-                return SyncedWindow(id: window.id, index: window.index, tabs: matches)
-            }
-            guard !matchedWindows.isEmpty else { return nil }
-            return SyncedDeviceTabs(
-                id: device.id,
-                clientName: device.clientName,
-                modifiedAt: device.modifiedAt,
-                windows: matchedWindows,
-                closeTabsDeviceID: device.closeTabsDeviceID
-            )
+            let matches = device.keepingTabs(where: { tab in
+                tab.displayTitle.localizedCaseInsensitiveContains(query) ||
+                tab.url.absoluteString.localizedCaseInsensitiveContains(query) ||
+                (tab.tabGroupName?.localizedCaseInsensitiveContains(query) ?? false)
+            })
+            return matches.windows.isEmpty ? nil : matches
         }
-    }
-
-    var totalTabCount: Int {
-        devices.reduce(0) { $0 + $1.tabs.count }
     }
 
     func startEmailSignIn() {
@@ -160,12 +145,7 @@ final class AppModel: ObservableObject {
                 await revokeOrQueue(creds.refreshToken)
                 throw error
             }
-            isDemoMode = false
-            searchText = ""
-            devices = []
-            lastSyncedAt = nil
-            lastTabsCollectionModified = nil
-            tabsCache.delete()
+            clearAccountState()
             credentials = creds
             if let previousRefreshToken, previousRefreshToken != creds.refreshToken {
                 await revokeOrQueue(previousRefreshToken)
@@ -263,8 +243,7 @@ final class AppModel: ObservableObject {
             let result = try await client.fetchSyncedTabs(
                 credentials: credentials,
                 localDevice: Self.currentLocalDeviceInfo,
-                knownTabsCollectionModified: forceFullFetch ? nil : lastTabsCollectionModified,
-                forceFullFetch: forceFullFetch
+                knownTabsCollectionModified: forceFullFetch ? nil : lastTabsCollectionModified
             )
             guard generation == sessionGeneration else { return nil }
             if let updated = result.updatedCredentials {
@@ -305,13 +284,7 @@ final class AppModel: ObservableObject {
             stopForegroundPolling()
             await client.clearCachedSession()
             try? store.delete()
-            tabsCache.delete()
-            self.credentials = nil
-            devices = []
-            lastSyncedAt = nil
-            lastTabsCollectionModified = nil
-            searchText = ""
-            syncOnOpenError = nil
+            clearAccountState()
             errorMessage = error.localizedDescription
             return nil
         } catch {
@@ -344,18 +317,7 @@ final class AppModel: ObservableObject {
         }
         withAnimation(.snappy) {
             devices = devices.map { current in
-                guard current.id == device.id else { return current }
-                let windows = current.windows.compactMap { window -> SyncedWindow? in
-                    let tabs = window.tabs.filter { $0.url != tab.url }
-                    return tabs.isEmpty ? nil : SyncedWindow(id: window.id, index: window.index, tabs: tabs)
-                }
-                return SyncedDeviceTabs(
-                    id: current.id,
-                    clientName: current.clientName,
-                    modifiedAt: current.modifiedAt,
-                    windows: windows,
-                    closeTabsDeviceID: current.closeTabsDeviceID
-                )
+                current.id == device.id ? current.keepingTabs(where: { $0.url != tab.url }) : current
             }
         }
     }
@@ -387,8 +349,13 @@ final class AppModel: ObservableObject {
         } catch {
             keychainError = error.localizedDescription
         }
-        tabsCache.delete()
+        clearAccountState()
+        errorMessage = keychainError ?? revocationWarning
+    }
 
+    /// Clears the signed-in account's tabs and cache, and leaves demo mode.
+    private func clearAccountState() {
+        tabsCache.delete()
         credentials = nil
         devices = []
         lastSyncedAt = nil
@@ -396,7 +363,6 @@ final class AppModel: ObservableObject {
         searchText = ""
         isDemoMode = false
         syncOnOpenError = nil
-        errorMessage = keychainError ?? revocationWarning
     }
 
     func enableDemoData() {
@@ -481,5 +447,21 @@ final class AppModel: ObservableObject {
     private func isUnauthorized(_ error: FxAClientError) -> Bool {
         if case .unauthorized = error { return true }
         return false
+    }
+}
+
+private extension SyncedDeviceTabs {
+    /// This device with only the tabs that pass `isIncluded`, dropping windows left empty.
+    func keepingTabs(where isIncluded: (SyncedTab) -> Bool) -> SyncedDeviceTabs {
+        SyncedDeviceTabs(
+            id: id,
+            clientName: clientName,
+            modifiedAt: modifiedAt,
+            windows: windows.compactMap { window in
+                let tabs = window.tabs.filter(isIncluded)
+                return tabs.isEmpty ? nil : SyncedWindow(id: window.id, index: window.index, tabs: tabs)
+            },
+            closeTabsDeviceID: closeTabsDeviceID
+        )
     }
 }

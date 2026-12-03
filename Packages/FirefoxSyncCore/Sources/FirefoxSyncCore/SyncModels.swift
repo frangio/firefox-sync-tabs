@@ -30,7 +30,7 @@ public struct EncryptedBSOPayload: Codable, Equatable, Sendable {
     }
 }
 
-public struct CryptoKeysPayload: Decodable, Sendable {
+public struct CryptoKeysPayload: Decodable, Sendable, SyncRecord {
     public let id: String
     public let `default`: [String]
     public let collections: [String: [String]]?
@@ -45,12 +45,11 @@ public struct CryptoKeysPayload: Decodable, Sendable {
 }
 
 public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
-    public let id: String
+    public internal(set) var id: String
     public let title: String
     public let url: URL
     public let iconURL: URL?
     public let lastUsed: Date?
-    public let isInactive: Bool
     public let isPinned: Bool
     public let tabGroupName: String?
     public let windowID: String?
@@ -62,7 +61,6 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         url: URL,
         iconURL: URL? = nil,
         lastUsed: Date?,
-        isInactive: Bool = false,
         isPinned: Bool = false,
         tabGroupName: String? = nil,
         windowID: String? = nil,
@@ -73,7 +71,6 @@ public struct SyncedTab: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.url = url
         self.iconURL = iconURL
         self.lastUsed = lastUsed
-        self.isInactive = isInactive
         self.isPinned = isPinned
         self.tabGroupName = tabGroupName
         self.windowID = windowID
@@ -127,21 +124,11 @@ public struct SyncedDeviceTabs: Identifiable, Codable, Equatable, Sendable {
         self.windows = windows
         self.closeTabsDeviceID = closeTabsDeviceID
     }
-
-    public init(id: String, clientName: String, modifiedAt: Date?, tabs: [SyncedTab]) {
-        self.init(
-            id: id,
-            clientName: clientName,
-            modifiedAt: modifiedAt,
-            windows: tabs.isEmpty ? [] : [SyncedWindow(id: "default", index: 1, tabs: tabs)]
-        )
-    }
 }
 
 public struct FxADeviceRecord: Decodable, Equatable, Sendable {
     public let id: String
     public let name: String?
-    public let type: String?
     public let isCurrentDevice: Bool?
     /// Device command name to that command's keys, a JSON string.
     public let availableCommands: [String: String]?
@@ -149,13 +136,11 @@ public struct FxADeviceRecord: Decodable, Equatable, Sendable {
     public init(
         id: String,
         name: String? = nil,
-        type: String? = nil,
         isCurrentDevice: Bool? = nil,
         availableCommands: [String: String]? = nil
     ) {
         self.id = id
         self.name = name
-        self.type = type
         self.isCurrentDevice = isCurrentDevice
         self.availableCommands = availableCommands
     }
@@ -164,14 +149,10 @@ public struct FxADeviceRecord: Decodable, Equatable, Sendable {
 public struct SyncClientRecord: Equatable, Sendable {
     public let id: String
     public let fxaDeviceID: String?
-    public let name: String?
-    public let modifiedAt: Date?
 
-    public init(id: String, fxaDeviceID: String? = nil, name: String? = nil, modifiedAt: Date? = nil) {
+    public init(id: String, fxaDeviceID: String? = nil) {
         self.id = id
         self.fxaDeviceID = fxaDeviceID
-        self.name = name
-        self.modifiedAt = modifiedAt
     }
 }
 
@@ -188,10 +169,10 @@ public struct LocalDeviceInfo: Equatable, Sendable {
         name: String,
         type: String,
         formFactor: String,
-        os: String = "iOS",
-        appPackage: String = "net.frangio.FirefoxSyncTabs",
-        application: String = "FF Tabs",
-        version: String = "1.0"
+        os: String,
+        appPackage: String,
+        application: String,
+        version: String
     ) {
         self.name = name
         self.type = type
@@ -208,18 +189,6 @@ public struct SyncedTabsFetchResult: Equatable, Sendable {
     public let updatedCredentials: FxAAccountCredentials?
     public let tabsCollectionModified: Double?
     public let didSkipUnchanged: Bool
-
-    public init(
-        devices: [SyncedDeviceTabs],
-        updatedCredentials: FxAAccountCredentials? = nil,
-        tabsCollectionModified: Double? = nil,
-        didSkipUnchanged: Bool = false
-    ) {
-        self.devices = devices
-        self.updatedCredentials = updatedCredentials
-        self.tabsCollectionModified = tabsCollectionModified
-        self.didSkipUnchanged = didSkipUnchanged
-    }
 }
 
 struct OutgoingClientRecord: Encodable {
@@ -242,9 +211,8 @@ struct OutgoingSyncBSO: Encodable {
     let ttl: Int
 }
 
-struct RawClientRecord: Decodable {
+struct RawClientRecord: Decodable, SyncRecord {
     let id: String
-    let name: String?
     let fxaDeviceId: String?
     let deleted: Bool?
 }
@@ -323,7 +291,7 @@ public enum ActiveDeviceFilter {
     }
 }
 
-struct RawTabsRecord: Decodable {
+struct RawTabsRecord: Decodable, SyncRecord {
     let id: String
     let clientName: String?
     let deleted: Bool?
@@ -334,16 +302,11 @@ struct RawTabsRecord: Decodable {
 }
 
 struct RawTabWindow: Decodable {
-    let id: String?
     let index: Int?
-    let lastUsed: Int64?
-    let windowType: Int?
 }
 
 struct RawTabGroup: Decodable {
-    let id: String?
     let name: String?
-    let color: String?
 }
 
 struct RawTabEntry: Decodable {
@@ -351,7 +314,6 @@ struct RawTabEntry: Decodable {
     let urlHistory: [String]?
     let icon: String?
     let lastUsed: Int64?
-    let inactive: Bool?
     let pinned: Bool?
     let index: Int?
     let tabGroupId: String?
@@ -362,7 +324,6 @@ struct RawTabEntry: Decodable {
         case urlHistory
         case icon
         case lastUsed
-        case inactive
         case pinned
         case index
         case tabGroupId
@@ -374,7 +335,6 @@ struct RawTabEntry: Decodable {
         title = try container.decodeIfPresent(String.self, forKey: .title)
         urlHistory = try container.decodeIfPresent([String].self, forKey: .urlHistory)
         icon = try container.decodeIfPresent(String.self, forKey: .icon)
-        inactive = try container.decodeIfPresent(Bool.self, forKey: .inactive)
         pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
         index = try? container.decodeIfPresent(Int.self, forKey: .index)
         tabGroupId = try container.decodeIfPresent(String.self, forKey: .tabGroupId)
@@ -397,53 +357,22 @@ public enum TabsBSODecoder {
         guard bso.id == "keys" else {
             throw SyncCryptoError.recordIDMismatch(expected: "keys", actual: bso.id)
         }
-        let envelope = try JSONDecoder().decode(EncryptedBSOPayload.self, from: Data(bso.payload.utf8))
-        let plaintext = try rootKeyBundle.decrypt(
-            ciphertextBase64: envelope.ciphertext,
-            ivBase64: envelope.iv,
-            hmacHex: envelope.hmac
-        )
-        let keysPayload = try JSONDecoder().decode(CryptoKeysPayload.self, from: plaintext)
-        guard keysPayload.id == "keys" else {
-            throw SyncCryptoError.recordIDMismatch(expected: "keys", actual: keysPayload.id)
-        }
-        return keysPayload
+        return try decryptRecord(bso, with: rootKeyBundle)
     }
 
     public static func decryptClientRecord(bso: SyncBSO, clientsKeyBundle: SyncKeyBundle) throws -> SyncClientRecord? {
-        let envelope = try JSONDecoder().decode(EncryptedBSOPayload.self, from: Data(bso.payload.utf8))
-        let plaintext = try clientsKeyBundle.decrypt(
-            ciphertextBase64: envelope.ciphertext,
-            ivBase64: envelope.iv,
-            hmacHex: envelope.hmac
-        )
-        let record = try JSONDecoder().decode(RawClientRecord.self, from: plaintext)
-        guard record.id == bso.id else {
-            throw SyncCryptoError.recordIDMismatch(expected: bso.id, actual: record.id)
-        }
+        let record: RawClientRecord = try decryptRecord(bso, with: clientsKeyBundle)
         if record.deleted == true {
             return nil
         }
-        let sanitizedName = record.name.map { sanitizeDisplayText($0) }
         return SyncClientRecord(
             id: record.id,
-            fxaDeviceID: (record.fxaDeviceId?.isEmpty == false) ? record.fxaDeviceId : nil,
-            name: (sanitizedName?.isEmpty == false) ? sanitizedName : nil,
-            modifiedAt: bso.modified.map { Date(timeIntervalSince1970: $0) }
+            fxaDeviceID: (record.fxaDeviceId?.isEmpty == false) ? record.fxaDeviceId : nil
         )
     }
 
     public static func decryptDeviceTabs(bso: SyncBSO, tabsKeyBundle: SyncKeyBundle) throws -> SyncedDeviceTabs? {
-        let envelope = try JSONDecoder().decode(EncryptedBSOPayload.self, from: Data(bso.payload.utf8))
-        let plaintext = try tabsKeyBundle.decrypt(
-            ciphertextBase64: envelope.ciphertext,
-            ivBase64: envelope.iv,
-            hmacHex: envelope.hmac
-        )
-        let record = try JSONDecoder().decode(RawTabsRecord.self, from: plaintext)
-        guard record.id == bso.id else {
-            throw SyncCryptoError.recordIDMismatch(expected: bso.id, actual: record.id)
-        }
+        let record: RawTabsRecord = try decryptRecord(bso, with: tabsKeyBundle)
         if record.deleted == true || record.tabsDisabled == true {
             return nil
         }
@@ -454,7 +383,7 @@ public enum TabsBSODecoder {
         for (index, entry) in (record.tabs ?? []).enumerated() {
             let history = entry.urlHistory ?? []
             guard let firstURLString = history.first,
-                  let url = validatedTabURL(from: firstURLString) else {
+                  let url = webURL(from: firstURLString, schemes: ["http", "https"]) else {
                 continue
             }
 
@@ -480,9 +409,8 @@ public enum TabsBSODecoder {
                 id: "",
                 title: sanitizeDisplayText(entry.title ?? ""),
                 url: url,
-                iconURL: entry.icon.flatMap { validatedIconURL(from: $0) },
+                iconURL: entry.icon.flatMap { webURL(from: $0, schemes: ["https"]) },
                 lastUsed: lastUsedDate,
-                isInactive: entry.inactive ?? false,
                 isPinned: entry.pinned ?? false,
                 tabGroupName: groupName,
                 windowID: (entry.windowId?.isEmpty == false) ? entry.windowId : nil,
@@ -579,18 +507,9 @@ public enum TabsBSODecoder {
             let urlKey = tab.url.absoluteString
             let occurrence = countsByURL[urlKey, default: 0]
             countsByURL[urlKey] = occurrence + 1
-            return SyncedTab(
-                id: "\(recordID)#\(windowID)#\(urlKey)#\(occurrence)",
-                title: tab.title,
-                url: tab.url,
-                iconURL: tab.iconURL,
-                lastUsed: tab.lastUsed,
-                isInactive: tab.isInactive,
-                isPinned: tab.isPinned,
-                tabGroupName: tab.tabGroupName,
-                windowID: tab.windowID,
-                tabIndex: tab.tabIndex
-            )
+            var tab = tab
+            tab.id = "\(recordID)#\(windowID)#\(urlKey)#\(occurrence)"
+            return tab
         }
     }
 
@@ -632,30 +551,34 @@ public enum TabsBSODecoder {
         return String(String.UnicodeScalarView(filtered)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Accepts only `http`/`https` URLs with a non-empty host and no userinfo (`user@host` spoofing).
-    public static func validatedTabURL(from rawString: String) -> URL? {
-        guard let components = URLComponents(string: rawString),
-              let scheme = components.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = components.host, !host.isEmpty,
-              components.user == nil,
-              components.password == nil,
-              let url = components.url else {
-            return nil
+    /// Decrypts a BSO's payload and checks that the record inside has the BSO's ID.
+    private static func decryptRecord<Record: Decodable & SyncRecord>(
+        _ bso: SyncBSO,
+        with keyBundle: SyncKeyBundle
+    ) throws -> Record {
+        let envelope = try JSONDecoder().decode(EncryptedBSOPayload.self, from: Data(bso.payload.utf8))
+        let plaintext = try keyBundle.decrypt(
+            ciphertextBase64: envelope.ciphertext,
+            ivBase64: envelope.iv,
+            hmacHex: envelope.hmac
+        )
+        let record = try JSONDecoder().decode(Record.self, from: plaintext)
+        guard record.id == bso.id else {
+            throw SyncCryptoError.recordIDMismatch(expected: bso.id, actual: record.id)
         }
-        return url
+        return record
     }
 
-    /// Accepts only `https` favicon URLs with a non-empty host and no userinfo.
-    public static func validatedIconURL(from rawString: String) -> URL? {
-        guard let components = URLComponents(string: rawString),
-              components.scheme?.lowercased() == "https",
-              let host = components.host, !host.isEmpty,
-              components.user == nil,
-              components.password == nil,
-              let url = components.url else {
+    /// Tab URLs may be `http` or `https`; favicon URLs are loaded automatically, so only `https`.
+    static func webURL(from rawString: String, schemes: Set<String>) -> URL? {
+        guard let components = URLComponents(string: rawString), components.isWebURL(schemes: schemes) else {
             return nil
         }
-        return url
+        return components.url
     }
+}
+
+/// A decrypted Sync record, whose ID must match its BSO's.
+protocol SyncRecord {
+    var id: String { get }
 }
