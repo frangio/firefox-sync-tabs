@@ -104,7 +104,8 @@ final class AppModel: ObservableObject {
                 id: device.id,
                 clientName: device.clientName,
                 modifiedAt: device.modifiedAt,
-                windows: matchedWindows
+                windows: matchedWindows,
+                closeTabsDeviceID: device.closeTabsDeviceID
             )
         }
     }
@@ -319,6 +320,40 @@ final class AppModel: ObservableObject {
                 errorMessage = error.localizedDescription
             }
             return error.localizedDescription
+        }
+    }
+
+    func canCloseTabs(on device: SyncedDeviceTabs) -> Bool {
+        isDemoMode || device.closeTabsDeviceID != nil
+    }
+
+    /// Asks the device to close every tab with this tab's URL, as Firefox does, and hides them here right away.
+    func closeTab(_ tab: SyncedTab, on device: SyncedDeviceTabs) async {
+        guard canCloseTabs(on: device) else { return }
+        if !isDemoMode {
+            guard let credentials, let fxaDeviceID = device.closeTabsDeviceID else { return }
+            do {
+                try await client.closeTabs(urls: [tab.url], onDevice: fxaDeviceID, credentials: credentials)
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
+        withAnimation(.snappy) {
+            devices = devices.map { current in
+                guard current.id == device.id else { return current }
+                let windows = current.windows.compactMap { window -> SyncedWindow? in
+                    let tabs = window.tabs.filter { $0.url != tab.url }
+                    return tabs.isEmpty ? nil : SyncedWindow(id: window.id, index: window.index, tabs: tabs)
+                }
+                return SyncedDeviceTabs(
+                    id: current.id,
+                    clientName: current.clientName,
+                    modifiedAt: current.modifiedAt,
+                    windows: windows,
+                    closeTabsDeviceID: current.closeTabsDeviceID
+                )
+            }
         }
     }
 

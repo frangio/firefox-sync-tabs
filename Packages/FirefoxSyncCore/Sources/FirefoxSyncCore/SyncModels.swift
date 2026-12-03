@@ -107,23 +107,34 @@ public struct SyncedDeviceTabs: Identifiable, Codable, Equatable, Sendable {
     public let clientName: String
     public let modifiedAt: Date?
     public let windows: [SyncedWindow]
+    /// The device's Mozilla Account device ID when it accepts the "close tabs" command, else `nil`.
+    public let closeTabsDeviceID: String?
 
     public var tabs: [SyncedTab] {
         windows.flatMap(\.tabs)
     }
 
-    public init(id: String, clientName: String, modifiedAt: Date?, windows: [SyncedWindow]) {
+    public init(
+        id: String,
+        clientName: String,
+        modifiedAt: Date?,
+        windows: [SyncedWindow],
+        closeTabsDeviceID: String? = nil
+    ) {
         self.id = id
         self.clientName = clientName
         self.modifiedAt = modifiedAt
         self.windows = windows
+        self.closeTabsDeviceID = closeTabsDeviceID
     }
 
     public init(id: String, clientName: String, modifiedAt: Date?, tabs: [SyncedTab]) {
-        self.id = id
-        self.clientName = clientName
-        self.modifiedAt = modifiedAt
-        self.windows = tabs.isEmpty ? [] : [SyncedWindow(id: "default", index: 1, tabs: tabs)]
+        self.init(
+            id: id,
+            clientName: clientName,
+            modifiedAt: modifiedAt,
+            windows: tabs.isEmpty ? [] : [SyncedWindow(id: "default", index: 1, tabs: tabs)]
+        )
     }
 }
 
@@ -132,12 +143,21 @@ public struct FxADeviceRecord: Decodable, Equatable, Sendable {
     public let name: String?
     public let type: String?
     public let isCurrentDevice: Bool?
+    /// Device command name to that command's keys, a JSON string.
+    public let availableCommands: [String: String]?
 
-    public init(id: String, name: String? = nil, type: String? = nil, isCurrentDevice: Bool? = nil) {
+    public init(
+        id: String,
+        name: String? = nil,
+        type: String? = nil,
+        isCurrentDevice: Bool? = nil,
+        availableCommands: [String: String]? = nil
+    ) {
         self.id = id
         self.name = name
         self.type = type
         self.isCurrentDevice = isCurrentDevice
+        self.availableCommands = availableCommands
     }
 }
 
@@ -275,7 +295,10 @@ public enum ActiveDeviceFilter {
                 id: device.id,
                 clientName: preferredName,
                 modifiedAt: device.modifiedAt,
-                windows: device.windows
+                windows: device.windows,
+                closeTabsDeviceID: activeByFxAID[matchedFxAID]?.availableCommands?[CloseTabsCommand.name] != nil
+                    ? matchedFxAID
+                    : nil
             )
 
             if let existing = bestByFxAID[matchedFxAID] {

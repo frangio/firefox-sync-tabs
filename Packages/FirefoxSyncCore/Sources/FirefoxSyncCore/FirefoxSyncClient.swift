@@ -604,6 +604,40 @@ public actor FirefoxSyncClient {
         )
     }
 
+    /// Asks another device to close its tabs with these exact URLs, using the Mozilla Accounts
+    /// "close tabs" device command. The device closes them the next time it is online.
+    public func closeTabs(
+        urls: [URL],
+        onDevice fxaDeviceID: String,
+        credentials: FxAAccountCredentials
+    ) async throws {
+        let devices = try await fetchActiveFxADevices(refreshToken: credentials.refreshToken)
+        guard let commandKeys = devices.first(where: { $0.id == fxaDeviceID })?
+            .availableCommands?[CloseTabsCommand.name] else {
+            throw CloseTabsCommandError.unsupportedDevice
+        }
+        let payload = try CloseTabsCommand.encryptedPayload(
+            urls: urls,
+            commandKeys: commandKeys,
+            syncKey: credentials.syncKey
+        )
+
+        let url = config.authServerURL.appendingPathComponent("v1/account/devices/invoke_command")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(credentials.refreshToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Firefox-iOS-FxA/24", forHTTPHeaderField: "User-Agent")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "command": CloseTabsCommand.name,
+            "target": fxaDeviceID,
+            "payload": payload,
+            "ttl": CloseTabsCommand.ttlSeconds,
+        ] as [String: Any])
+        let (data, response) = try await performRequest(request, maxBytes: Self.maxControlResponseBytes)
+        try validateHTTP(response: response, data: data)
+    }
+
     public func clearCachedSession() {
         cachedStorage = nil
     }

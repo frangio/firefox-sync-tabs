@@ -393,7 +393,13 @@ final class FirefoxSyncCoreTests: XCTestCase {
         )
 
         let fxaDevices = [
-            FxADeviceRecord(id: "fxa-mac-1", name: "MacBook Pro \u{202E}", type: "desktop", isCurrentDevice: false),
+            FxADeviceRecord(
+                id: "fxa-mac-1",
+                name: "MacBook Pro \u{202E}",
+                type: "desktop",
+                isCurrentDevice: false,
+                availableCommands: [CloseTabsCommand.name: "{}"]
+            ),
             FxADeviceRecord(id: "fxa-direct-2", name: "", type: "desktop", isCurrentDevice: false),
             FxADeviceRecord(id: "fxa-current", name: "This iPhone", type: "mobile", isCurrentDevice: true),
         ]
@@ -412,6 +418,79 @@ final class FirefoxSyncCoreTests: XCTestCase {
         XCTAssertEqual(filtered.map(\.id), ["sync-mac-new", "fxa-direct-2"])
         XCTAssertEqual(filtered[0].clientName, "MacBook Pro")
         XCTAssertEqual(filtered[1].clientName, "Firefox on Linux")
+        // Close commands target the FxA device, not the Sync record ID.
+        XCTAssertEqual(filtered[0].closeTabsDeviceID, "fxa-mac-1")
+        XCTAssertNil(filtered[1].closeTabsDeviceID)
+    }
+
+    // Example from RFC 8291 section 5.
+    func testWebPushEncryptionVector() throws {
+        let receiverKey = try P256.KeyAgreement.PublicKey(x963Representation: XCTUnwrap(Base64URL.decode(
+            "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+        )))
+        let senderKey = try P256.KeyAgreement.PrivateKey(rawRepresentation: XCTUnwrap(Base64URL.decode(
+            "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"
+        )))
+        let encrypted = try WebPushEncryption.encrypt(
+            Data("When I grow up, I want to be a watermelon".utf8),
+            receiverKey: receiverKey,
+            authSecret: XCTUnwrap(Base64URL.decode("BTBZMqHH6r4Tts7J_aSIgg")),
+            ephemeralKey: senderKey,
+            salt: XCTUnwrap(Base64URL.decode("DGv6ra1nlYgDCS1FRnbzlw"))
+        )
+        XCTAssertEqual(
+            Base64URL.encode(encrypted),
+            "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27ml"
+                + "mlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPT"
+                + "pK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
+        )
+    }
+
+    func testCloseTabsPayloadUnwrapsDeviceKeysWithKSync() throws {
+        let kSync = Data((0..<64).map { UInt8($0) })
+        let fingerprint = Data([0xce, 0x04, 0xe3, 0x7f])
+        let syncKey = ScopedKey(
+            scope: FxAScope.oldSync,
+            k: Base64URL.encode(kSync),
+            kid: "1526414944666-\(Base64URL.encode(fingerprint))"
+        )
+        let receiverKey = P256.KeyAgreement.PrivateKey().publicKey
+        let authSecret = Data(repeating: 7, count: 16)
+        let wrapped = try SyncKeyBundle(kSyncData: kSync).encrypt(JSONSerialization.data(withJSONObject: [
+            "publicKey": Base64URL.encode(receiverKey.x963Representation),
+            "authSecret": Base64URL.encode(authSecret),
+        ]))
+        func commandKeys(kid: String) throws -> String {
+            let json = try JSONSerialization.data(withJSONObject: [
+                "kid": kid, "IV": wrapped.iv, "hmac": wrapped.hmac, "ciphertext": wrapped.ciphertext,
+            ])
+            return String(decoding: json, as: UTF8.self)
+        }
+
+        let ephemeralKey = P256.KeyAgreement.PrivateKey()
+        let salt = Data(repeating: 9, count: 16)
+        let url = try XCTUnwrap(URL(string: "https://example.com/a?b=c#d"))
+        let payload = try CloseTabsCommand.encryptedPayload(
+            urls: [url],
+            commandKeys: commandKeys(kid: "ce04e37f"),
+            syncKey: syncKey,
+            ephemeralKey: ephemeralKey,
+            salt: salt
+        )
+        let expected = try WebPushEncryption.encrypt(
+            Data(#"{"urls":["https:\/\/example.com\/a?b=c#d"]}"#.utf8),
+            receiverKey: receiverKey,
+            authSecret: authSecret,
+            ephemeralKey: ephemeralKey,
+            salt: salt
+        )
+        XCTAssertEqual(payload, ["encrypted": Base64URL.encode(expected)])
+
+        XCTAssertThrowsError(
+            try CloseTabsCommand.encryptedPayload(urls: [url], commandKeys: commandKeys(kid: "ce04e37e"), syncKey: syncKey)
+        ) { error in
+            XCTAssertEqual(error as? CloseTabsCommandError, .mismatchedKeys)
+        }
     }
 
     func testSyncKeyBundleEncryptRoundTripAndClientRecordEncryption() throws {

@@ -85,7 +85,13 @@ struct ContentView: View {
                 ForEach(Array(device.windows.enumerated()), id: \.element.id) { offset, window in
                     Section {
                         ForEach(window.tabs) { tab in
-                            TabRowView(tab: tab)
+                            TabRowView(
+                                tab: tab,
+                                deviceName: device.clientName,
+                                onClose: model.canCloseTabs(on: device)
+                                    ? { Task { await model.closeTab(tab, on: device) } }
+                                    : nil
+                            )
                         }
                     } header: {
                         // Mirrors TabRowView: a 26pt icon column and 12pt spacing,
@@ -241,6 +247,9 @@ struct ContentView: View {
 
 private struct TabRowView: View {
     let tab: SyncedTab
+    let deviceName: String
+    /// Set when the tab's device accepts close commands.
+    let onClose: (() -> Void)?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -297,6 +306,13 @@ private struct TabRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .swipeActions(edge: .trailing) {
+            if let onClose {
+                Button(role: .destructive, action: onClose) {
+                    Label("Close Tab", systemImage: "xmark")
+                }
+            }
+        }
         .contextMenu {
             Button {
                 openURL(tab.url)
@@ -310,6 +326,12 @@ private struct TabRowView: View {
             }
             ShareLink(item: tab.url) {
                 Label("Share", systemImage: "square.and.arrow.up")
+            }
+            if let onClose {
+                Divider()
+                Button(role: .destructive, action: onClose) {
+                    Label("Close Tab on \(deviceName)", systemImage: "xmark")
+                }
             }
         }
     }
