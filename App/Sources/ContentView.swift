@@ -92,6 +92,7 @@ struct ContentView: View {
                                     ? { Task { await model.closeTab(tab, on: device) } }
                                     : nil
                             )
+                            .opacity(staleOpacity)
                         }
                     } header: {
                         // Mirrors TabRowView: a 26pt icon column and 12pt spacing,
@@ -112,6 +113,7 @@ struct ContentView: View {
                                 }
                             }
                         }
+                        .opacity(staleOpacity)
                     }
                     .headerProminence(.increased)
                 }
@@ -142,6 +144,11 @@ struct ContentView: View {
         .refreshable {
             await model.refreshTabs(forceFullFetch: true, silent: !devices.isEmpty)
         }
+    }
+
+    /// Cached tabs from more than a minute ago stay dimmed until the sync on open replaces them.
+    private var staleOpacity: Double {
+        model.isShowingStaleTabs ? 0.4 : 1
     }
 
     /// SF Symbols has numbered squares for 0 through 50.

@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     @Published var isLoadingTabs = false
     /// A silent refresh of cached tabs when the app comes to the foreground.
     @Published var isSyncingOnOpen = false
+    /// The cached tabs on screen are older than `staleTabsThreshold` and the sync on open has not finished yet.
+    @Published var isShowingStaleTabs = false
     /// Why the last sync on open failed, while cached tabs stay on screen. Cleared by the next successful sync.
     @Published var syncOnOpenError: String?
     @Published var isCompletingSignIn = false
@@ -42,6 +44,7 @@ final class AppModel: ObservableObject {
     private var refreshInFlight = false
     private var foregroundPollingTask: Task<Void, Never>?
     private static let foregroundPollIntervalSeconds: UInt64 = 10
+    private static let staleTabsThreshold: TimeInterval = 60
 
     private static var currentLocalDeviceInfo: LocalDeviceInfo {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
@@ -203,14 +206,17 @@ final class AppModel: ObservableObject {
     func syncOnOpen() async {
         let hasCachedTabs = !devices.isEmpty
         if hasCachedTabs {
+            let isStale = lastSyncedAt.map { Date().timeIntervalSince($0) > Self.staleTabsThreshold } ?? true
             withAnimation {
                 isSyncingOnOpen = true
+                isShowingStaleTabs = isStale
                 syncOnOpenError = nil
             }
         }
         let error = await refreshTabs(forceFullFetch: !hasCachedTabs, silent: hasCachedTabs)
         withAnimation {
             isSyncingOnOpen = false
+            isShowingStaleTabs = false
             if hasCachedTabs, credentials != nil {
                 syncOnOpenError = error
             }
